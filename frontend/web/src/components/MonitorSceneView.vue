@@ -33,12 +33,6 @@
       </template>
     </div>
 
-    <footer v-if="asset" class="scene-meta">
-      <span><small>点云更新时间</small>{{ formatTime(asset.reconstructedAt) }}</span>
-      <span><small>场景版本</small>{{ asset.id }}</span>
-      <span><small>坐标系</small>{{ asset.coordinateSystem }} / Z-Up</span>
-      <span><small>坐标关联</small>{{ frameLabel }}</span>
-    </footer>
   </section>
 </template>
 
@@ -81,17 +75,6 @@ const poseOverlayAvailable = computed(() => Boolean(
   && asset.value?.referenceFrame === (props.robotPose ? 'map' : undefined)
   && asset.value?.sceneToReferenceTransform?.length === 16,
 ))
-
-const frameLabel = computed(() => {
-  if (!asset.value?.sceneFrame || !asset.value.referenceFrame) return '未配置'
-  return `${asset.value.sceneFrame} → ${asset.value.referenceFrame}`
-})
-
-function formatTime(value: string) {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return '-'
-  return date.toLocaleString('zh-CN', { hour12: false })
-}
 
 function message(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
@@ -197,7 +180,7 @@ watch(poseOverlayAvailable, publishState)
 .monitor-scene {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
   min-height: 420px;
   overflow: hidden;
@@ -247,24 +230,4 @@ watch(poseOverlayAvailable, publishState)
 .scene-empty span { max-width: 360px; font-size: 12px; }
 .scene-empty .el-button { margin-top: 4px; }
 
-.scene-meta {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  border-top: 1px solid #1d4148;
-  background: #0a2026;
-}
-
-.scene-meta span { min-width: 0; padding: 9px 12px; color: #c1d8db; font: 600 11px/1.3 ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scene-meta span + span { border-left: 1px solid #1d4148; }
-.scene-meta small { display: block; margin-bottom: 3px; color: #638c93; font: 10px/1.2 "Segoe UI", sans-serif; }
-
-.monitor-scene.compact .scene-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.monitor-scene.compact .scene-meta span:nth-child(3) { border-left: 0; border-top: 1px solid #1d4148; }
-.monitor-scene.compact .scene-meta span:nth-child(4) { border-top: 1px solid #1d4148; }
-
-@media (max-width: 700px) {
-  .scene-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .scene-meta span:nth-child(3) { border-left: 0; border-top: 1px solid #1d4148; }
-  .scene-meta span:nth-child(4) { border-top: 1px solid #1d4148; }
-}
 </style>

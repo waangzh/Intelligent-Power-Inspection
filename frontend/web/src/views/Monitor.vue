@@ -74,9 +74,6 @@
             :active-target-id="selectedRobot.telemetry?.activeTargetId"
             :alarm-checkpoint-ids="alarmCheckpointIds"
             :route-abnormal="selectedRobot.telemetry?.patrolState === 'failed'"
-            :offline="!bridgeOnline"
-            :last-position-at="lastPositionClock"
-            :tracking-alert="trackingAlert"
           />
 
           <MonitorSceneView
@@ -99,9 +96,6 @@
                 :active-target-id="selectedRobot.telemetry?.activeTargetId"
                 :alarm-checkpoint-ids="alarmCheckpointIds"
                 :route-abnormal="selectedRobot.telemetry?.patrolState === 'failed'"
-                :offline="!bridgeOnline"
-                :last-position-at="lastPositionClock"
-                :tracking-alert="trackingAlert"
               />
             </div>
             <div class="split-pane">
@@ -144,18 +138,6 @@
             </div>
           </div>
 
-          <div class="telemetry-block">
-            <div class="block-title">传感器状态</div>
-            <div class="sensor-list">
-              <div v-for="sensor in sensorStates" :key="sensor.label" class="sensor-row">
-                <span>{{ sensor.label }}</span>
-                <div v-if="sensor.age != null" class="freshness-track"><i :style="{ width: `${sensorPercent(sensor.age)}%` }" :class="sensorTone(sensor.age)" /></div>
-                <div v-else class="freshness-empty">无数据</div>
-                <strong :class="sensor.age == null ? 'muted' : sensorTone(sensor.age)">{{ sensorFreshnessLabel(sensor.age) }}</strong>
-              </div>
-            </div>
-          </div>
-
           <div class="telemetry-columns">
             <div class="telemetry-block metrics-block">
               <div class="block-title">机器人状态</div>
@@ -188,24 +170,6 @@
           </div>
         </section>
 
-        <section class="camera-panel" :class="{ collapsed: !cameraExpanded }">
-          <header class="panel-head">
-            <div><strong>前视相机</strong><span>{{ cameraExpanded ? '实时视频与缺陷识别' : '视频区域已折叠' }}</span></div>
-            <el-button text circle :title="cameraExpanded ? '折叠相机' : '展开相机'" @click="cameraExpanded = !cameraExpanded">
-              <el-icon><ArrowUp v-if="cameraExpanded" /><ArrowDown v-else /></el-icon>
-            </el-button>
-          </header>
-          <div v-if="cameraExpanded" class="video-shell">
-            <div class="video-empty">
-              <el-icon :size="34"><VideoCameraFilled /></el-icon>
-              <strong>等待视频流</strong>
-              <span>相机接入后显示实时画面</span>
-            </div>
-            <span class="video-live"><i />LIVE</span>
-            <span class="video-time">{{ videoClock }}</span>
-            <span class="video-robot">{{ selectedRobot.name }}</span>
-          </div>
-        </section>
       </aside>
     </div>
 
@@ -214,13 +178,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Aim,
-  ArrowDown,
   ArrowRight,
-  ArrowUp,
   Bell,
   Clock,
   Connection,
@@ -232,7 +194,6 @@ import {
   Monitor,
   Tickets,
   Timer,
-  VideoCameraFilled,
 } from '@element-plus/icons-vue'
 import MonitorSceneView from '@/components/MonitorSceneView.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -260,8 +221,6 @@ const alarmStore = useAlarmStore()
 const selectedRobotId = ref('')
 const viewMode = ref<ViewMode>('2d')
 const followRobot = ref(false)
-const cameraExpanded = ref(true)
-const videoClock = ref('')
 const mapRef = ref<{ recenter: () => void } | null>(null)
 const canvasShellRef = ref<HTMLElement | null>(null)
 const sceneMeta = ref<SceneState | null>(null)
@@ -270,7 +229,6 @@ const viewOptions = [
   { label: '三维场景', value: '3d' },
   { label: '双视图', value: 'dual' },
 ]
-let clockTimer: ReturnType<typeof setInterval> | undefined
 
 const selectedRobot = computed(() => {
   return robotStore.robots.find(robot => robot.id === selectedRobotId.value) ?? robotStore.robots[0]
@@ -342,13 +300,6 @@ const localizationLabel = computed(() => {
 })
 const localizationTone = computed(() => localizationLabel.value === '正常' ? 'ok' : 'bad')
 
-const trackingAlert = computed(() => {
-  if (!selectedRobot.value?.telemetry?.pose) return '定位数据异常：当前无有效位姿'
-  if ((selectedRobot.value.telemetry.lastOdomAgeSec ?? 0) > 10) return '定位数据异常：里程计数据已过期'
-  if (selectedRobot.value.telemetry.patrolState === 'failed') return '路线执行异常：请检查阻塞或导航告警'
-  return ''
-})
-
 const connectionStates = computed(() => {
   const robot = selectedRobot.value
   if (!robot) return []
@@ -359,13 +310,6 @@ const connectionStates = computed(() => {
     { label: '平台', value: platformOnline.value ? '在线' : '离线', tone: platformOnline.value ? 'ok' : 'bad' },
   ]
 })
-
-const sensorStates = computed(() => [
-  { label: '里程计', age: selectedRobot.value?.telemetry?.lastOdomAgeSec },
-  { label: '激光雷达', age: selectedRobot.value?.telemetry?.lastScanAgeSec },
-  { label: '相机', age: null },
-  { label: 'IMU', age: null },
-])
 
 const velocityLabel = computed(() => {
   const velocity = selectedRobot.value?.telemetry?.velocity?.linear_x
@@ -414,36 +358,6 @@ function formatRelativeTime(value?: string | null) {
   return `${Math.floor(diffSeconds / 3600)} 小时前`
 }
 
-function sensorPercent(age: number) {
-  if (age <= 1) return 100
-  if (age <= 3) return 86
-  if (age <= 10) return 48
-  return 18
-}
-
-function sensorTone(age: number) {
-  if (age <= 3) return 'ok'
-  if (age <= 10) return 'warn'
-  return 'bad'
-}
-
-function sensorFreshnessLabel(age: number | null | undefined) {
-  if (age == null) return `最近收到：${lastPositionClock.value}`
-  return `${age.toFixed(1)} 秒前`
-}
-
-function tickClock() {
-  videoClock.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
-}
-
-onMounted(() => {
-  tickClock()
-  clockTimer = setInterval(tickClock, 1000)
-})
-
-onUnmounted(() => {
-  if (clockTimer) clearInterval(clockTimer)
-})
 </script>
 
 <style scoped>
@@ -480,11 +394,11 @@ onUnmounted(() => {
 
 .operation-strip {
   display: grid;
-  grid-template-columns: minmax(280px, 1.5fr) 1px repeat(6, minmax(105px, .72fr));
+  grid-template-columns: minmax(300px, 1.5fr) 1px repeat(6, minmax(115px, .72fr));
   align-items: center;
-  min-height: 82px;
+  min-height: 100px;
   margin-bottom: 16px;
-  padding: 11px 15px;
+  padding: 14px 18px;
   border: 1px solid var(--monitor-line);
   border-left: 3px solid #35a872;
   border-radius: 7px;
@@ -493,27 +407,28 @@ onUnmounted(() => {
 }
 
 .operation-strip.interrupted { border-left-color: #f04438; }
-.mission-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 5px 10px; padding-right: 17px; }
-.mission-summary > .el-icon { grid-row: 1 / 3; align-self: start; margin-top: 3px; color: #45627f; font-size: 19px; }
+.mission-summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 7px 12px; padding-right: 20px; }
+.mission-summary > .el-icon { grid-row: 1 / 3; align-self: start; margin-top: 3px; color: #45627f; font-size: 22px; }
 .mission-summary small,
-.strip-stat small { display: block; color: #7a8ca3; font-size: 10px; line-height: 1.3; }
-.mission-summary strong { display: block; overflow: hidden; color: #193552; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.strip-stat small { display: block; color: #7a8ca3; font-size: 12px; line-height: 1.35; }
+.mission-summary strong { display: block; overflow: hidden; color: #193552; font-size: 17px; text-overflow: ellipsis; white-space: nowrap; }
+.mission-summary :deep(.el-tag) { height: 27px; font-size: 12px; }
 .mission-progress { grid-column: 2 / 4; display: grid; grid-template-columns: auto minmax(80px, 1fr); align-items: center; gap: 9px; }
-.mission-progress span { color: #778ba4; font-size: 10px; }
-.mission-progress b { color: #244465; font-size: 12px; }
-.strip-divider { width: 1px; height: 45px; background: var(--monitor-line); }
+.mission-progress span { color: #778ba4; font-size: 12px; }
+.mission-progress b { color: #244465; font-size: 14px; }
+.strip-divider { width: 1px; height: 56px; background: var(--monitor-line); }
 
-.strip-stat { display: flex; align-items: flex-start; gap: 8px; min-width: 0; padding: 4px 10px; }
-.strip-stat > .el-icon { margin-top: 2px; flex: 0 0 auto; color: #4f6783; font-size: 16px; }
+.strip-stat { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 5px 11px; }
+.strip-stat > .el-icon { margin-top: 2px; flex: 0 0 auto; color: #4f6783; font-size: 19px; }
 .strip-stat div { min-width: 0; }
-.strip-stat strong { display: block; overflow: hidden; margin-top: 2px; color: #284562; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-.strip-stat span { display: block; overflow: hidden; margin-top: 2px; color: #8a9ab0; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.strip-stat strong { display: block; overflow: hidden; margin-top: 3px; color: #284562; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.strip-stat span { display: block; overflow: hidden; margin-top: 3px; color: #8a9ab0; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .strip-stat strong.ok { color: #118653; }
 .strip-stat strong.warn { color: #b76a05; }
 .strip-stat strong.bad { color: #d92d20; }
 .strip-stat strong.muted { color: #8b9aab; }
-.robot-selector :deep(.el-select) { width: 105px; margin-top: 1px; }
-.robot-selector :deep(.el-select__wrapper) { min-height: 24px; padding: 2px 7px; box-shadow: none !important; }
+.robot-selector :deep(.el-select) { width: 125px; margin-top: 2px; }
+.robot-selector :deep(.el-select__wrapper) { min-height: 32px; padding: 3px 9px; font-size: 13px; box-shadow: none !important; }
 
 .monitor-workspace {
   display: grid;
@@ -523,8 +438,7 @@ onUnmounted(() => {
 }
 
 .tracking-panel,
-.telemetry-panel,
-.camera-panel {
+.telemetry-panel {
   overflow: hidden;
   border: 1px solid var(--monitor-line);
   border-radius: 7px;
@@ -586,67 +500,41 @@ onUnmounted(() => {
 .sync-state i.bad { background: #f04438; }
 
 .right-rail { display: grid; gap: 16px; }
-.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; padding: 10px 14px; border-bottom: 1px solid var(--monitor-line); }
-.telemetry-block { padding: 13px 14px 0; }
-.block-title { margin-bottom: 9px; color: #5a708c; font-size: 10px; font-weight: 800; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 64px; padding: 12px 16px; border-bottom: 1px solid var(--monitor-line); }
+.telemetry-panel .panel-head strong { font-size: 16px; }
+.telemetry-panel .panel-head span { margin-top: 4px; font-size: 12px; }
+.telemetry-panel :deep(.el-tag) { height: 28px; font-size: 12px; }
+.telemetry-block { padding: 16px 16px 0; }
+.block-title { margin-bottom: 12px; color: #5a708c; font-size: 13px; font-weight: 800; }
 .status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.status-tile { display: flex; align-items: center; gap: 8px; min-height: 51px; padding: 8px 10px; border: 1px solid #e5edf5; border-radius: 6px; background: #f8fafd; }
+.status-tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; border: 1px solid #e5edf5; border-radius: 6px; background: #f8fafd; }
 .status-tile > i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
 .status-tile > i.ok { background: #2fa66f; }
 .status-tile > i.warn { background: #f79009; }
 .status-tile > i.bad { background: #f04438; }
-.status-tile span { display: block; color: #7f91a7; font-size: 10px; }
-.status-tile strong { display: block; margin-top: 2px; color: #294865; font-size: 11px; }
+.status-tile span { display: block; color: #7f91a7; font-size: 12px; }
+.status-tile strong { display: block; margin-top: 3px; color: #294865; font-size: 14px; }
 
-.sensor-list { display: grid; gap: 8px; }
-.sensor-row { display: grid; grid-template-columns: 56px minmax(55px, 1fr) minmax(74px, auto); align-items: center; gap: 8px; color: #526c88; font-size: 10px; }
-.sensor-row > strong { text-align: right; font-size: 9px; font-weight: 600; white-space: nowrap; }
-.sensor-row > strong.ok { color: #25885f; }
-.sensor-row > strong.warn { color: #c06d04; }
-.sensor-row > strong.bad { color: #d92d20; }
-.sensor-row > strong.muted { color: #9aa8b8; }
-.freshness-track { height: 6px; overflow: hidden; border-radius: 9px; background: #e8eef5; }
-.freshness-track i { display: block; height: 100%; border-radius: inherit; }
-.freshness-track i.ok { background: #35a872; }
-.freshness-track i.warn { background: #f79009; }
-.freshness-track i.bad { background: #f04438; }
-.freshness-empty { height: 6px; border-radius: 9px; background: repeating-linear-gradient(135deg, #edf1f5 0 4px, #f8fafc 4px 8px); color: transparent; }
-
-.telemetry-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 13px; border-top: 1px solid var(--monitor-line); }
-.telemetry-columns .telemetry-block { min-width: 0; padding-bottom: 12px; }
-.telemetry-columns .telemetry-block + .telemetry-block { border-left: 1px solid var(--monitor-line); }
-.metric-list { display: grid; grid-template-columns: 1fr auto; gap: 7px 6px; margin: 0; font-size: 9px; }
+.telemetry-columns { display: grid; grid-template-columns: minmax(0, 1fr); margin-top: 16px; border-top: 1px solid var(--monitor-line); }
+.telemetry-columns .telemetry-block { min-width: 0; padding-bottom: 16px; }
+.telemetry-columns .telemetry-block + .telemetry-block { border-top: 1px solid var(--monitor-line); }
+.metric-list { display: grid; grid-template-columns: 1fr auto; gap: 10px 8px; margin: 0; font-size: 12px; line-height: 1.4; }
 .metric-list dt { color: #8394a9; }
-.metric-list dd { margin: 0; color: #34516e; font-weight: 700; text-align: right; }
+.metric-list dd { margin: 0; color: #34516e; font-size: 13px; font-weight: 700; text-align: right; }
 .metric-list dd.ok { color: #20845a; }
 .metric-list dd.bad { color: #d92d20; }
 .metric-list dd.muted { color: #9aa8b8; }
 
-.pose-block { margin: 0 14px 14px; padding-top: 12px; border-top: 1px solid var(--monitor-line); }
+.pose-block { margin: 0 16px 16px; padding-top: 16px; border-top: 1px solid var(--monitor-line); }
 .pose-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid #dce6ef; border-radius: 6px; background: #f7f9fc; }
-.pose-grid span { padding: 8px; text-align: center; }
+.pose-grid span { padding: 11px 8px; text-align: center; }
 .pose-grid span + span { border-left: 1px solid #dce6ef; }
-.pose-grid small { display: block; margin-bottom: 3px; color: #8193a9; font-size: 9px; }
-.pose-grid code { color: #1f446b; font: 700 11px/1.2 "SFMono-Regular", Consolas, monospace; }
-.pose-empty { padding: 11px; border-radius: 6px; color: #8d9bad; font-size: 10px; text-align: center; background: #f7f9fc; }
-
-.camera-panel .panel-head { min-height: 48px; }
-.camera-panel.collapsed .panel-head { border-bottom: 0; }
-.video-shell { position: relative; aspect-ratio: 16 / 8.8; margin: 0 12px 12px; overflow: hidden; border-radius: 6px; background: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px), #0b1827; background-size: 24px 24px; }
-.video-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; color: #536b87; }
-.video-empty strong { color: #9eb0c3; font-size: 12px; }
-.video-empty span { font-size: 10px; }
-.video-live,
-.video-time,
-.video-robot { position: absolute; padding: 4px 7px; border-radius: 3px; color: #fff; font-size: 9px; font-weight: 700; background: rgba(0,0,0,.58); }
-.video-live { top: 8px; left: 8px; display: flex; align-items: center; gap: 4px; background: rgba(217,45,32,.86); }
-.video-live i { width: 5px; height: 5px; border-radius: 50%; background: #fff; animation: livePulse 1.2s ease-in-out infinite; }
-.video-time { top: 8px; right: 8px; }
-.video-robot { bottom: 8px; left: 8px; color: #dce8f5; }
-@keyframes livePulse { 50% { opacity: .35; } }
+.pose-grid small { display: block; margin-bottom: 4px; color: #8193a9; font-size: 11px; }
+.pose-grid code { color: #1f446b; font: 700 14px/1.3 "SFMono-Regular", Consolas, monospace; }
+.pose-empty { padding: 14px; border-radius: 6px; color: #8d9bad; font-size: 12px; text-align: center; background: #f7f9fc; }
 
 @media (max-width: 1450px) {
-  .operation-strip { grid-template-columns: minmax(260px, 1.3fr) 1px repeat(6, minmax(92px, .7fr)); }
+  .operation-strip { grid-template-columns: minmax(270px, 1.3fr) 1px repeat(6, minmax(110px, .7fr)); }
   .strip-stat { padding-inline: 7px; }
   .tracking-header { grid-template-columns: 1fr auto; }
   .canvas-actions { grid-column: 1 / -1; justify-content: flex-start; }
@@ -659,7 +547,6 @@ onUnmounted(() => {
   .mission-summary { grid-column: span 2; }
   .strip-divider { display: none; }
   .monitor-workspace { grid-template-columns: 1fr; }
-  .right-rail { grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); }
 }
 
 @media (max-width: 800px) {
@@ -674,7 +561,6 @@ onUnmounted(() => {
   .canvas-actions { grid-column: auto; }
   .canvas-actions :deep(.el-button span span) { display: none; }
   .tracking-canvas.mode-dual { grid-template-columns: 1fr; }
-  .right-rail { grid-template-columns: 1fr; }
   .tracking-canvas { min-height: 540px; }
   .split-pane > :deep(.ros-monitor-map),
   .split-pane > :deep(.monitor-scene) { min-height: 500px; }
@@ -686,7 +572,5 @@ onUnmounted(() => {
   .tracking-header { padding-inline: 12px; }
   .canvas-actions { display: grid; grid-template-columns: repeat(4, 1fr); }
   .canvas-actions :deep(.el-button) { width: 100%; padding-inline: 8px; }
-  .telemetry-columns { grid-template-columns: 1fr; }
-  .telemetry-columns .telemetry-block + .telemetry-block { border-top: 1px solid var(--monitor-line); border-left: 0; }
 }
 </style>

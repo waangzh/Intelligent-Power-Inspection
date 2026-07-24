@@ -19,14 +19,6 @@
       <small>请先为当前路线关联已审核的 ROS 栅格地图</small>
     </div>
 
-    <div v-if="showConnectionAlert && mapReady" class="connection-alert">
-      <strong>实时数据已中断</strong>
-      <span>最后位置：{{ lastPositionAt || '未知' }}</span>
-    </div>
-    <div v-else-if="showTrackingAlert && mapReady" class="tracking-alert">
-      <strong>{{ trackingAlert }}</strong>
-    </div>
-
     <div v-if="mapReady" class="map-legend" aria-label="地图图例">
       <strong>图例</strong>
       <span><i class="robot-symbol" />机器人位置及朝向</span>
@@ -63,9 +55,6 @@ const props = withDefaults(defineProps<{
   activeTargetId?: string | null
   alarmCheckpointIds?: string[]
   routeAbnormal?: boolean
-  offline?: boolean
-  lastPositionAt?: string
-  trackingAlert?: string
 }>(), {
   route: null,
   robotPosition: null,
@@ -73,24 +62,16 @@ const props = withDefaults(defineProps<{
   activeTargetId: null,
   alarmCheckpointIds: () => [],
   routeAbnormal: false,
-  offline: false,
-  lastPositionAt: '',
-  trackingAlert: '',
 })
 
-const ALERT_DISPLAY_DURATION_MS = 5000
 const wrapRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const map = reactive<RosMapState>(createDefaultMapState())
 const view = reactive({ scale: 1, offsetX: 0, offsetY: 0 })
 const pointerState = reactive({ active: false, x: 0, y: 0 })
-const showConnectionAlert = ref(false)
-const showTrackingAlert = ref(false)
 const mapBitmapCanvas = document.createElement('canvas')
 let mapBitmapCtx = mapBitmapCanvas.getContext('2d')
 let resizeObserver: ResizeObserver | null = null
-let connectionAlertTimer: ReturnType<typeof setTimeout> | undefined
-let trackingAlertTimer: ReturnType<typeof setTimeout> | undefined
 
 const mapReady = computed(() => Boolean(map.width && map.height && map.pixels))
 const mapLoading = ref(false)
@@ -430,39 +411,7 @@ function resizeCanvas() {
   recenter()
 }
 
-function hideTrackingAlert() {
-  if (trackingAlertTimer) clearTimeout(trackingAlertTimer)
-  trackingAlertTimer = undefined
-  showTrackingAlert.value = false
-}
-
-function showTrackingAlertTemporarily() {
-  hideTrackingAlert()
-  if (!props.trackingAlert || showConnectionAlert.value) return
-  showTrackingAlert.value = true
-  trackingAlertTimer = setTimeout(() => {
-    showTrackingAlert.value = false
-    trackingAlertTimer = undefined
-  }, ALERT_DISPLAY_DURATION_MS)
-}
-
 watch(() => props.route, route => void loadMapFromRoute(route), { immediate: true, deep: true })
-watch(() => props.offline, (offline, wasOffline) => {
-  if (connectionAlertTimer) clearTimeout(connectionAlertTimer)
-  connectionAlertTimer = undefined
-  showConnectionAlert.value = offline
-  if (offline) {
-    hideTrackingAlert()
-    connectionAlertTimer = setTimeout(() => {
-      showConnectionAlert.value = false
-      connectionAlertTimer = undefined
-      showTrackingAlertTemporarily()
-    }, ALERT_DISPLAY_DURATION_MS)
-  } else if (wasOffline) {
-    showTrackingAlertTemporarily()
-  }
-}, { immediate: true })
-watch(() => props.trackingAlert, showTrackingAlertTemporarily, { immediate: true })
 watch(
   () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal],
   draw,
@@ -477,8 +426,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   resizeObserver?.disconnect()
-  if (connectionAlertTimer) clearTimeout(connectionAlertTimer)
-  if (trackingAlertTimer) clearTimeout(trackingAlertTimer)
 })
 
 defineExpose({ recenter })
@@ -522,30 +469,6 @@ canvas {
 .map-empty span { font-size: 14px; font-weight: 700; }
 .map-empty small { max-width: 360px; color: #8798ad; font-size: 12px; }
 
-.connection-alert,
-.tracking-alert {
-  position: absolute;
-  z-index: 3;
-  top: 14px;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 38px;
-  padding: 8px 14px;
-  border: 1px solid #fda29b;
-  border-radius: 6px;
-  color: #b42318;
-  font-size: 12px;
-  background: rgba(255, 251, 250, 0.96);
-  box-shadow: 0 5px 16px rgba(180, 35, 24, 0.12);
-  transform: translateX(-50%);
-}
-
-.tracking-alert { border-color: #fec84b; color: #b54708; background: rgba(255, 252, 235, 0.96); }
-.connection-alert strong,
-.tracking-alert strong { font-size: 13px; }
-
 .map-legend {
   position: absolute;
   z-index: 2;
@@ -585,8 +508,6 @@ canvas {
 
 @media (max-width: 700px) {
   .map-legend { width: 154px; gap: 6px; padding: 10px; }
-  .connection-alert,
-  .tracking-alert { left: 12px; right: 12px; justify-content: center; transform: none; }
   .map-scale { display: none; }
 }
 </style>
