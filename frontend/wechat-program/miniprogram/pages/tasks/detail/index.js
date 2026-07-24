@@ -29,15 +29,84 @@ const {
 const { getUiPreferences, saveUiPreferences } = require('../../../utils/ui-preferences')
 
 const POLL_MS = 5000
+const ABNORMAL_STATUSES = new Set(['START_FAILED', 'FAILED', 'ESTOPPED', 'DISCONNECTED'])
 
-const EVENT_LABELS = {
-  DISPATCH: '下发', ARRIVE: '到点', INSPECT: '采集', DETECT: '检测',
-  ALARM: '告警', PAUSE: '暂停', RESUME: '执行', COMPLETE: '完成', VOICE: '语音',
+function detectionStatus(run) {
+  if (!run) return { label: '仅巡检照片', tone: 'info' }
+  if (run.status === 'SUCCEEDED') return { label: '检测成功', tone: 'success' }
+  if (run.status === 'FAILED') return { label: '检测失败', tone: 'danger' }
+  return { label: '检测中', tone: 'warning' }
 }
 
-const EVENT_TYPES = {
-  ALARM: 'danger', COMPLETE: 'success', DISPATCH: 'primary', ARRIVE: 'primary',
-  INSPECT: 'primary', DETECT: 'primary', PAUSE: 'warning', RESUME: 'primary', VOICE: 'info',
+function buildTaskPhotos(images, runs, route) {
+  const runByImageId = new Map((runs || []).filter((run) => run.imageId).map((run) => [run.imageId, run]))
+  const checkpointById = new Map((route?.checkpoints || []).map((checkpoint) => [checkpoint.id, checkpoint]))
+  const groups = new Map()
+
+  for (const image of images || []) {
+    const checkpoint = checkpointById.get(image.checkpointId)
+    const groupId = image.checkpointId || 'unknown'
+    const group = groups.get(groupId) || {
+      id: groupId,
+      name: checkpoint?.name || image.checkpointName || '未关联巡检点',
+      seq: Number(checkpoint?.seq) || null,
+      photos: [],
+    }
+    const run = runByImageId.get(image.id)
+    const status = detectionStatus(run)
+    const imageUrl = resolvePhotoSrc(image.imageUrl)
+    const resultImageUrl = resolvePhotoSrc(run?.resultImageUrl)
+    const originalAvailable = image.originalAvailable !== false
+      && image.status !== 'ORIGINAL_PURGED'
+      && !!imageUrl
+    const findingCount = Array.isArray(run?.findings) ? run.findings.length : 0
+    group.photos.push({
+      ...image,
+      imageUrl,
+      resultImageUrl,
+      originalAvailable,
+      capturedLabel: formatDateTime(image.capturedAt, { withSeconds: false }),
+      capturedTimestamp: Date.parse(image.capturedAt || '') || 0,
+      hasDetection: !!run,
+      statusLabel: status.label,
+      statusTone: status.tone,
+      errorMessage: run?.errorMessage || '',
+      findingCount,
+      singleImage: !originalAvailable || !resultImageUrl,
+    })
+    groups.set(groupId, group)
+  }
+
+  const photoGroups = [...groups.values()]
+    .map((group) => {
+      const detectionCount = group.photos.filter((photo) => photo.hasDetection).length
+      return {
+        ...group,
+        detectionCount,
+        summary: `${group.photos.length} 张照片${detectionCount ? ` · ${detectionCount} 张有检测结果` : ''}`,
+        photos: group.photos.sort((left, right) => Number(right.hasDetection) - Number(left.hasDetection)
+          || right.capturedTimestamp - left.capturedTimestamp),
+      }
+    })
+    .sort((left, right) => (left.seq ?? Number.MAX_SAFE_INTEGER) - (right.seq ?? Number.MAX_SAFE_INTEGER)
+      || left.name.localeCompare(right.name, 'zh-CN'))
+  const previewUrlSet = new Set()
+  photoGroups.forEach((group) => group.photos.forEach((photo) => {
+    if (photo.originalAvailable && photo.imageUrl) previewUrlSet.add(photo.imageUrl)
+    if (photo.resultImageUrl) previewUrlSet.add(photo.resultImageUrl)
+  }))
+
+  return { photoGroups, previewUrls: [...previewUrlSet], photoCount: (images || []).length }
+}
+
+function resolveTaskError(task, execution, status) {
+  if (!ABNORMAL_STATUSES.has(status)) return { code: '', message: '' }
+  return {
+    code: execution?.lastErrorCode || task?.errorCode || '',
+    message: execution?.lastErrorMessage
+      || task?.note
+      || '任务执行异常，请检查机器人通信、路线部署和现场状态。',
+  }
 }
 
 Page({
@@ -57,8 +126,13 @@ Page({
     checkpointTotal: 0,
     createdLabel: '-',
     startedLabel: '-',
-    events: [],
+    photoGroups: [],
+    photoCount: 0,
+    photoPreviewUrls: [],
+    photoLoadError: '',
     taskAlarms: [],
+    taskErrorCode: '',
+    taskErrorMessage: '',
     canLaunch: false,
     canDispatch: false,
     canStartRemote: false,
@@ -165,13 +239,22 @@ Page({
   },
 
   async load() {
-    const [tasks, routes, robots, alarms, events, sites] = await Promise.all([
+    let photoLoadError = ''
+    const photoRequest = api.getTaskInspectionImages(this.data.taskId).catch(() => {
+      photoLoadError = '巡检照片暂时无法加载，请稍后重试'
+      return []
+    })
+    const runRequest = api.getTaskDetectionRuns(this.data.taskId).catch(() => {
+      photoLoadError = photoLoadError || '部分检测结果暂时无法加载'
+      return []
+    })
+    const [tasks, routes, robots, alarms, inspectionImages, detectionRuns] = await Promise.all([
       api.getTasks(),
       api.getRoutes(),
       api.getRobots(),
       api.getAlarms(),
-      api.getTaskEvents(this.data.taskId),
-      api.getSites(),
+      photoRequest,
+      runRequest,
     ])
     const task = tasks.find((t) => t.id === this.data.taskId)
     const execution = task?.executionId
@@ -188,14 +271,8 @@ Page({
     const route = task ? routes.find((r) => r.id === task.routeId) : null
     const robot = task ? robots.find((r) => r.id === task.robotId) : null
     const fmt = (iso) => formatDateTime(iso)
-    const timeline = events.map((e) => ({
-      ...e,
-      imageUrl: resolvePhotoSrc(e.imageUrl),
-      typeLabel: EVENT_LABELS[e.type] || e.type,
-      time: fmt(e.createdAt),
-      evType: EVENT_TYPES[e.type] || 'primary',
-      message: formatBusinessMessage(e.message),
-    }))
+    const photos = buildTaskPhotos(inspectionImages, detectionRuns, route)
+    const taskError = resolveTaskError(task, execution, displayStatus)
 
     const map = task
       ? this._applyMapDisplay(
@@ -215,7 +292,7 @@ Page({
       execution,
       displayStatus,
       showLaunch: task ? canLaunchTask(task, execution) : false,
-      launchLabel: task ? launchButtonLabel(task) : '下发',
+      launchLabel: task ? launchButtonLabel(task, execution) : '下发任务',
       canCancel: taskForPerm ? canCancelTask(taskForPerm, perms) : false,
       canEstop: taskForPerm ? canEstopTask(taskForPerm, perms) : false,
       route,
@@ -229,8 +306,13 @@ Page({
       poseLabel: map?.poseLabel || '',
       checkpointTotal: route?.checkpoints?.length || 0,
       createdLabel: task ? fmt(task.createdAt) : '-',
-      startedLabel: task ? fmt(task.startedAt) : '-',
-      events: timeline,
+      startedLabel: task ? fmt(execution?.startedAt || task.startedAt) : '-',
+      photoGroups: photos.photoGroups,
+      photoCount: photos.photoCount,
+      photoPreviewUrls: photos.previewUrls,
+      photoLoadError,
+      taskErrorCode: taskError.code,
+      taskErrorMessage: taskError.message,
       taskAlarms: alarms
         .filter((a) => a.taskId === this.data.taskId)
         .map((a) => ({
@@ -257,6 +339,13 @@ Page({
 
   recenterMap() {
     this.selectComponent('#rosSlamMap')?.recenter?.()
+  },
+
+  previewPhoto(e) {
+    const current = e.currentTarget.dataset.url
+    const urls = this.data.photoPreviewUrls || []
+    if (!current || !urls.length) return
+    wx.previewImage({ current, urls })
   },
 
   async launch() {

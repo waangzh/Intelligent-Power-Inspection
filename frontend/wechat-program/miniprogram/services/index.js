@@ -739,6 +739,16 @@ async function removeRobot(id) {
 }
 
 // ==================== Detection ====================
+async function getTaskInspectionImages(taskId) {
+  if (!taskId) return []
+  return fetchAllPages(openapiClient.robotInspectionImages.getRobotInspectionImages, { taskId })
+}
+
+async function getTaskDetectionRuns(taskId) {
+  if (!taskId) return []
+  return fetchAllPages(openapiClient.detections.getRuns, { taskId })
+}
+
 async function getDetectionTemplates() {
   return fetchAllPages(services.detectionTemplates.list)
 }
@@ -854,6 +864,8 @@ module.exports = {
   fetchRobotGpsData,
   addRobot,
   removeRobot,
+  getTaskInspectionImages,
+  getTaskDetectionRuns,
   getDetectionTemplates,
   addDetectionTemplate,
   removeDetectionTemplate,

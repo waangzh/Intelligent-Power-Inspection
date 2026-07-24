@@ -14,10 +14,17 @@
     <view class="info-row"><text class="muted">开始时间</text><text>{{startedLabel}}</text></view>
     <view class="task-actions">
       <button wx:if="{{canLaunch && showLaunch}}" size="mini" type="primary" bindtap="launch">{{launchLabel}}</button>
-      <button wx:if="{{canControl && displayStatus==='RUNNING'}}" size="mini" bindtap="pause">暂停</button>
-      <button wx:if="{{canControl && displayStatus==='PAUSED'}}" size="mini" type="primary" bindtap="resume">恢复</button>
-      <button wx:if="{{canTakeover && displayStatus==='RUNNING'}}" size="mini" type="warn" bindtap="takeover">接管</button>
+      <button wx:if="{{canControl && displayStatus==='RUNNING'}}" size="mini" bindtap="pause">暂停任务</button>
+      <button wx:if="{{canControl && displayStatus==='PAUSED'}}" size="mini" type="primary" bindtap="resume">继续执行</button>
+      <button wx:if="{{canTakeover && displayStatus==='RUNNING'}}" size="mini" type="warn" bindtap="takeover">人工接管</button>
       <button wx:if="{{canCancel}}" size="mini" bindtap="cancel">{{cancelLabel}}</button>
+    </view>
+    <view class="task-error-panel" wx:if="{{taskErrorMessage}}">
+      <view class="task-error-heading">
+        <text>异常原因</text>
+        <text class="task-error-code" wx:if="{{taskErrorCode}}">{{taskErrorCode}}</text>
+      </view>
+      <text class="task-error-message">{{taskErrorMessage}}</text>
     </view>
   </view>
 
@@ -44,6 +51,63 @@
     />
   </view>
 
+  <view class="card photo-section">
+    <view class="card-title photo-section-head">
+      <text>巡检照片</text>
+      <text class="photo-count">{{photoCount}} 张</text>
+    </view>
+    <view class="photo-load-error" wx:if="{{photoLoadError}}">{{photoLoadError}}</view>
+    <block wx:if="{{photoGroups.length}}">
+      <view class="checkpoint-photo-group" wx:for="{{photoGroups}}" wx:key="id" wx:for-item="group">
+        <view class="checkpoint-photo-head">
+          <text class="checkpoint-seq">{{group.seq || '-'}}</text>
+          <view class="checkpoint-title-block">
+            <text class="checkpoint-name">{{group.name}}</text>
+            <text class="checkpoint-summary">{{group.summary}}</text>
+          </view>
+        </view>
+        <view class="inspection-photo-list">
+          <view class="inspection-photo-item" wx:for="{{group.photos}}" wx:key="id" wx:for-item="photo">
+            <view class="photo-meta">
+              <text>{{photo.capturedLabel}}</text>
+              <text class="tag tag-{{photo.statusTone}}">{{photo.statusLabel}}</text>
+            </view>
+            <view class="photo-run-error" wx:if="{{photo.errorMessage}}">{{photo.errorMessage}}</view>
+            <view class="photo-retention-note" wx:if="{{!photo.originalAvailable}}">原始图片已按保留策略清理</view>
+            <view class="photo-images {{photo.singleImage ? 'single' : ''}}">
+              <view class="photo-figure" wx:if="{{photo.originalAvailable && photo.imageUrl}}">
+                <image
+                  class="inspection-photo"
+                  src="{{photo.imageUrl}}"
+                  mode="aspectFit"
+                  lazy-load="{{true}}"
+                  bindtap="previewPhoto"
+                  data-url="{{photo.imageUrl}}"
+                />
+                <text class="photo-caption">机器人巡检原图</text>
+              </view>
+              <view class="photo-figure" wx:if="{{photo.resultImageUrl}}">
+                <image
+                  class="inspection-photo"
+                  src="{{photo.resultImageUrl}}"
+                  mode="aspectFit"
+                  lazy-load="{{true}}"
+                  bindtap="previewPhoto"
+                  data-url="{{photo.resultImageUrl}}"
+                />
+                <text class="photo-caption">模型标注结果</text>
+              </view>
+            </view>
+            <text class="photo-detection-note" wx:if="{{photo.hasDetection}}">
+              定位结果 {{photo.findingCount}} 项；定位结果不等于异常结论
+            </text>
+          </view>
+        </view>
+      </view>
+    </block>
+    <view wx:if="{{!photoGroups.length && !photoLoadError}}" class="empty-hint">暂无机器人巡检照片</view>
+  </view>
+
   <view class="card">
     <view class="card-title">关联告警 ({{taskAlarms.length}})</view>
     <view class="list-item" wx:for="{{taskAlarms}}" wx:key="id">
@@ -51,22 +115,6 @@
       <text>{{item.message}}</text>
     </view>
     <view wx:if="{{!taskAlarms.length}}" class="muted">暂无关联告警</view>
-  </view>
-
-  <view class="card">
-    <view class="card-title">执行时间线</view>
-    <view class="timeline">
-      <view class="timeline-item" wx:for="{{events}}" wx:key="id">
-        <view class="timeline-dot dot-{{item.evType}}"></view>
-        <view class="timeline-body">
-          <view class="timeline-time">{{item.time}} · <text class="ev-{{item.evType}}">{{item.typeLabel}}</text></view>
-          <view class="timeline-msg">{{item.message}}</view>
-          <view class="muted" wx:if="{{item.checkpointName}}">检查点: {{item.checkpointName}}</view>
-          <image wx:if="{{item.imageUrl}}" class="event-img" src="{{item.imageUrl}}" mode="aspectFill" />
-        </view>
-      </view>
-    </view>
-    <view wx:if="{{!events.length}}" class="empty-hint">下发后将自动生成事件</view>
   </view>
 </view>
 <view wx:else class="empty-hint">任务不存在</view>

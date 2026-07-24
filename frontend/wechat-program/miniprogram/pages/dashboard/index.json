@@ -1,12 +1,10 @@
 {
-  "navigationBarTitleText": "运行总览",
-  "backgroundColor": "#f5f8fc",
+  "navigationBarTitleText": "首页",
+  "backgroundColor": "#f4f7fb",
   "backgroundColorTop": "#071e42",
   "backgroundColorBottom": "#f5f8fc",
   "usingComponents": {
-    "page-header": "/components/page-header/index",
     "user-avatar": "/components/user-avatar/index",
-    "task-status-tag": "/components/task-status-tag/index",
-    "simple-chart": "/components/simple-chart/index"
+    "map-view": "/components/map-view/index"
   }
 }

@@ -3,3 +3,4 @@
 .tag-primary { background: var(--pi-primary-soft); color: var(--pi-primary); }
 .tag-success { background: var(--pi-success-soft); color: var(--pi-success); }
 .tag-warning { background: var(--pi-warning-soft); color: var(--pi-warning); }
+.tag-danger { background: var(--pi-danger-soft); color: var(--pi-danger); }

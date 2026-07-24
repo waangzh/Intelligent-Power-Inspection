@@ -3,7 +3,7 @@ const { normalizeRole } = require('../utils/session-user')
 
 const TAB_DASHBOARD = {
   pagePath: '/pages/dashboard/index',
-  text: '总览',
+  text: '首页',
   iconPath: '/assets/tabbar/dashboard.png',
   selectedIconPath: '/assets/tabbar/dashboard-active.png',
 }

@@ -1,14 +1,7 @@
 const api = require('../../services/index')
-const {
-  hasPermission,
-  canControlTask,
-  canTakeoverTask,
-  canShowTaskEstop,
-  canShowTaskCancel,
-} = require('../../utils/permission')
+const { hasPermission } = require('../../utils/permission')
 const {
   canLaunchTask,
-  isActiveTask,
   launchButtonLabel,
   readyRevisionLabel,
   resolveTaskStatus,
@@ -19,52 +12,137 @@ const {
   showTaskError,
 } = require('../../utils/task-start')
 const { syncTabBar, refreshTabBarBadges } = require('../../utils/tab-page')
-const {
-  resolveRobotMapDisplay,
-  bridgeReachable,
-  appendPoseTrack,
-} = require('../../utils/ros-map-display')
-const { getUiPreferences, saveUiPreferences } = require('../../utils/ui-preferences')
+const { formatTimeShort } = require('../../utils/date-time')
 
-const POLL_MS = 5000
+const FILTERS = [
+  { key: 'all', label: '全部' },
+  { key: 'running', label: '执行中' },
+  { key: 'pending', label: '待执行' },
+  { key: 'abnormal', label: '异常' },
+  { key: 'completed', label: '已完成' },
+  { key: 'cancelled', label: '已取消' },
+]
+
+const RUNNING_STATUSES = new Set([
+  'DISPATCHED', 'STARTING', 'WAITING_LOCAL_CONFIRM', 'RUNNING', 'PAUSING',
+  'PAUSED', 'RESUMING', 'MANUAL_TAKEOVER', 'TAKEOVER_PENDING', 'RECOVERING',
+])
+const ABNORMAL_STATUSES = new Set(['START_FAILED', 'FAILED', 'ESTOPPED', 'DISCONNECTED'])
+
+function clampProgress(value) {
+  return Math.max(0, Math.min(100, Number(value) || 0))
+}
+
+function resolveTaskGroup(status) {
+  if (RUNNING_STATUSES.has(status)) return 'running'
+  if (ABNORMAL_STATUSES.has(status)) return 'abnormal'
+  if (status === 'COMPLETED') return 'completed'
+  if (status === 'CANCELLED' || status === 'CANCELLING') return 'cancelled'
+  return 'pending'
+}
+
+function resolveDisplayName(task, route) {
+  const rawName = String(task.name || '').trim()
+  if (rawName && !/^(test|测试)([-_\s]*\d*)?$/i.test(rawName)) return rawName
+  if (route?.siteName && route?.name) return `${route.siteName}-${route.name}`
+  return route?.name || '未命名巡检任务'
+}
+
+function resolveCheckpoint(task, route) {
+  const checkpoints = Array.isArray(route?.checkpoints) ? route.checkpoints : []
+  const currentTargetId = task.execution?.currentTargetId
+  if (currentTargetId) {
+    const index = checkpoints.findIndex((item) => item.id === currentTargetId)
+    if (index >= 0) return { checkpoint: checkpoints[index], completed: index + 1 }
+  }
+  const seq = Number(task.currentCheckpointSeq)
+  if (seq > 0) {
+    const checkpoint = checkpoints.find((item) => Number(item.seq) === seq)
+    return { checkpoint, completed: Math.min(seq, checkpoints.length || seq) }
+  }
+  return { checkpoint: null, completed: 0 }
+}
+
+function resolveTaskTime(task, group) {
+  if (group === 'completed') {
+    return { label: '完成时间', value: formatTimeShort(task.completedAt || task.updatedAt) }
+  }
+  if (group === 'running') {
+    return { label: '开始时间', value: formatTimeShort(task.execution?.startedAt || task.startedAt) }
+  }
+  if (group === 'abnormal') {
+    return { label: '异常时间', value: formatTimeShort(task.execution?.updatedAt || task.updatedAt) }
+  }
+  return { label: '创建时间', value: formatTimeShort(task.createdAt) }
+}
+
+function taskStartTimestamp(task) {
+  const value = task.execution?.startedAt || task.startedAt || task.createdAt || task.updatedAt
+  const timestamp = Date.parse(value || '')
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
 
 function formatDefaultTaskName() {
   return `巡检任务 ${new Date().toLocaleDateString('zh-CN')}`
 }
 
-function decorateTask(task, execution, perms) {
+function decorateTask(task, execution, route, robot) {
   const displayStatus = resolveTaskStatus(task, execution)
+  const group = resolveTaskGroup(displayStatus)
+  const progress = clampProgress(execution?.progress ?? task.progress)
+  const checkpoints = Array.isArray(route?.checkpoints) ? route.checkpoints : []
+  const checkpointState = resolveCheckpoint({ ...task, execution }, route)
+  const completedPoints = displayStatus === 'COMPLETED'
+    ? checkpoints.length
+    : checkpointState.completed || Math.floor((checkpoints.length * progress) / 100)
+  const taskTime = resolveTaskTime({ ...task, execution }, group)
   const row = {
     ...task,
     execution,
     displayStatus,
     status: displayStatus,
-    progress: execution?.progress ?? task.progress,
+    group,
+    tone: group,
+    displayName: resolveDisplayName(task, route),
+    routeName: route?.name || '-',
+    robotName: robot?.name || '-',
+    progress,
+    progressLabel: checkpoints.length
+      ? `${Math.min(completedPoints, checkpoints.length)} / ${checkpoints.length} 巡检点`
+      : `${progress}%`,
+    currentLocation: checkpointState.checkpoint?.name || route?.name || '-',
+    locationLabel: {
+      running: '当前位置',
+      abnormal: '中断位置',
+      completed: '完成区域',
+      pending: '巡检区域',
+      cancelled: '巡检区域',
+    }[group],
+    iconText: { running: '执', abnormal: '异', completed: '完', pending: '巡', cancelled: '取' }[group],
+    detailLabel: group === 'completed' ? '查看报告' : '查看详情',
+    timeLabel: taskTime.label,
+    timeValue: taskTime.value,
     showLaunch: canLaunchTask(task, execution),
-    launchLabel: launchButtonLabel(task),
-    showEstop: canShowTaskEstop({ ...task, displayStatus, executionId: task.executionId }, perms),
-    showCancel: canShowTaskCancel({ ...task, displayStatus, executionId: task.executionId }, perms),
+    launchLabel: launchButtonLabel(task, execution),
   }
   return row
+}
+
+function filterTasks(tasks, filterKey) {
+  if (filterKey === 'all') return tasks
+  return tasks.filter((task) => task.group === filterKey)
 }
 
 Page({
   data: {
     tasks: [],
+    filteredTasks: [],
+    filters: FILTERS,
+    activeFilter: 'all',
+    emptyText: '暂无巡检任务',
     routes: [],
     robots: [],
     robotOptions: [],
-    activeTask: null,
-    activeRoute: null,
-    activeRouteName: '',
-    activeRobot: null,
-    activeRobotName: '',
-    siteId: '',
-    robotPos: null,
-    poseTrack: [],
-    showTrack: true,
-    bridgeOnline: false,
-    poseLabel: '',
     showCreate: false,
     form: { name: '', routeIndex: 0, robotIndex: 0 },
     readyRevision: null,
@@ -74,11 +152,8 @@ Page({
     createDisabled: false,
     canCreate: false,
     canLaunch: false,
-    canDispatch: false,
     canStartRemote: false,
     canStartLocal: false,
-    canControl: false,
-    canTakeover: false,
   },
 
   onShow() {
@@ -94,139 +169,60 @@ Page({
       canLaunch: hasPermission(perms, 'task:dispatch')
         || hasPermission(perms, 'task:start-remote')
         || hasPermission(perms, 'task:start-local'),
-      canDispatch: hasPermission(perms, 'task:dispatch'),
       canStartRemote: hasPermission(perms, 'task:start-remote'),
       canStartLocal: hasPermission(perms, 'task:start-local'),
-      canControl: canControlTask(perms),
-      canTakeover: canTakeoverTask(perms),
-      showTrack: getUiPreferences().showGpsTrack,
     })
     this.load()
   },
 
-  onHide() {
-    this._stopPoll()
-  },
-
-  onUnload() {
-    this._stopPoll()
-  },
-
-  _startPoll() {
-    this._stopPoll()
-    if (!this.data.activeTask) return
-    this._pollTimer = setInterval(() => {
-      this.refreshActiveMap()
-    }, POLL_MS)
-  },
-
-  _stopPoll() {
-    if (this._pollTimer) {
-      clearInterval(this._pollTimer)
-      this._pollTimer = null
-    }
-  },
-
-  async refreshActiveMap() {
-    const task = this.data.activeTask
-    const robot = this.data.activeRobot
-    const route = this.data.routes.find((r) => r.id === task?.routeId) || null
-    if (!task?.robotId || !robot) return
-    try {
-      const robotPayload = await api.getRobotTelemetry(task.robotId).catch(() => null)
-      const mapDisplay = resolveRobotMapDisplay(robot, robotPayload)
-      const poseTrack = this._mergePoseTrack(task.id, mapDisplay)
-      this.setData({
-        robotPos: mapDisplay.position,
-        poseTrack: this.data.showTrack ? poseTrack : [],
-        bridgeOnline: bridgeReachable(robotPayload),
-        poseLabel: mapDisplay.poseLabel,
-        siteId: robot.siteId || route?.siteId || '',
-      })
-    } catch {
-      // silent
-    }
-  },
-
-  _resetPoseTrack(taskId) {
-    this._poseTrackTaskId = taskId
-    this._poseTrack = []
-  },
-
-  _mergePoseTrack(taskId, mapDisplay) {
-    if (this._poseTrackTaskId !== taskId) {
-      this._resetPoseTrack(taskId)
-    }
-    if (mapDisplay?.live && mapDisplay.pose) {
-      this._poseTrack = appendPoseTrack(this._poseTrack, mapDisplay.pose)
-    }
-    return this._poseTrack
-  },
-
-  async _loadActiveMap(activeTask, routes, robots) {
-    if (!activeTask) {
-      return {
-        activeRoute: null,
-        activeRouteName: '',
-        activeRobot: null,
-        activeRobotName: '',
-        siteId: '',
-        robotPos: null,
-        poseTrack: [],
-        bridgeOnline: false,
-        poseLabel: '',
-      }
-    }
-    const activeRoute = routes.find((r) => r.id === activeTask.routeId) || null
-    const robot = robots.find((r) => r.id === activeTask.robotId) || null
-    let mapDisplay = { position: null, poseLabel: '等待 Bridge 上报 map 位姿' }
-    let bridgeOnline = false
-    if (robot?.id) {
-      const robotPayload = await api.getRobotTelemetry(robot.id).catch(() => null)
-      mapDisplay = resolveRobotMapDisplay(robot, robotPayload)
-      bridgeOnline = bridgeReachable(robotPayload)
-    }
-    const poseTrack = this._mergePoseTrack(activeTask.id, mapDisplay)
-    return {
-      activeRoute,
-      activeRouteName: activeRoute?.name || '-',
-      activeRobot: robot,
-      activeRobotName: robot?.name || '-',
-      siteId: robot?.siteId || activeRoute?.siteId || '',
-      robotPos: mapDisplay.position,
-      poseTrack: this.data.showTrack ? poseTrack : [],
-      bridgeOnline,
-      poseLabel: mapDisplay.poseLabel,
-    }
-  },
-
   async load() {
     try {
-      const perms = getApp().globalData.permissions
       const [rawTasks, routes, robots, sites] = await Promise.all([
         api.getTasks(), api.getRoutes(), api.getRobots(), api.getSites(),
       ])
       const withExecutions = await api.enrichTasksWithExecutions(rawTasks)
-      const decoratedTasks = withExecutions.map((t) => decorateTask(t, t.execution, perms))
       const routeLabels = routes.map((r) => {
         const site = sites.find((s) => s.id === r.siteId)
-        return { ...r, label: `${site ? site.name : ''} / ${r.name}` }
+        return {
+          ...r,
+          siteName: site?.name || '',
+          label: site ? `${site.name} / ${r.name}` : r.name,
+        }
       })
       const robotOptions = robots.map((r) => ({ ...r, label: `${r.name} (${r.status})` }))
-      const activeTask = decoratedTasks.find((t) => isActiveTask(t, t.execution)) || null
-      const activeMap = await this._loadActiveMap(activeTask, routeLabels, robots)
+      const decoratedTasks = withExecutions
+        .map((task) => decorateTask(
+          task,
+          task.execution,
+          routeLabels.find((route) => route.id === task.routeId),
+          robots.find((robot) => robot.id === task.robotId),
+        ))
+        .sort((a, b) => {
+          const startTimeDiff = taskStartTimestamp(b) - taskStartTimestamp(a)
+          if (startTimeDiff !== 0) return startTimeDiff
+          return String(b.id || '').localeCompare(String(a.id || ''))
+        })
+      const filteredTasks = filterTasks(decoratedTasks, this.data.activeFilter)
       this.setData({
         tasks: decoratedTasks,
+        filteredTasks,
         routes: routeLabels,
         robots,
         robotOptions,
-        activeTask,
-        ...activeMap,
       })
-      this._startPoll()
     } catch (e) {
       wx.showToast({ title: e.message || '加载失败', icon: 'none' })
     }
+  },
+
+  onFilterTap(e) {
+    const activeFilter = e.currentTarget.dataset.key || 'all'
+    const filteredTasks = filterTasks(this.data.tasks, activeFilter)
+    this.setData({
+      activeFilter,
+      filteredTasks,
+      emptyText: activeFilter === 'all' ? '暂无巡检任务' : '当前筛选下暂无任务',
+    })
   },
 
   toggleCreate() {
@@ -343,19 +339,6 @@ Page({
     wx.navigateTo({ url: `/pages/tasks/detail/index?id=${e.currentTarget.dataset.id}` })
   },
 
-  recenterMap() {
-    this.selectComponent('#activeRosMap')?.recenter?.()
-  },
-
-  toggleTrack() {
-    const showTrack = !this.data.showTrack
-    this.setData({
-      showTrack,
-      poseTrack: showTrack ? (this._poseTrack || []) : [],
-    })
-    saveUiPreferences({ showGpsTrack: showTrack })
-  },
-
   async launch(e) {
     const id = e.currentTarget.dataset.id
     const task = this.data.tasks.find((item) => item.id === id)
@@ -438,79 +421,4 @@ Page({
     }
   },
 
-  async pause(e) {
-    try {
-      await api.pauseTask(e.currentTarget.dataset.id)
-      this.load()
-    } catch (err) {
-      wx.showToast({ title: err.message || '操作失败', icon: 'none' })
-    }
-  },
-
-  async resume(e) {
-    try {
-      await api.resumeTask(e.currentTarget.dataset.id)
-      this.load()
-    } catch (err) {
-      wx.showToast({ title: err.message || '操作失败', icon: 'none' })
-    }
-  },
-
-  async takeover(e) {
-    wx.showModal({
-      title: '人工接管',
-      content: '确认接管该任务？机器人将停止自动巡检。',
-      success: async (res) => {
-        if (!res.confirm) return
-        try {
-          await api.takeoverTask(e.currentTarget.dataset.id)
-          this.load()
-        } catch (err) {
-          wx.showToast({ title: err.message || '操作失败', icon: 'none' })
-        }
-      },
-    })
-  },
-
-  async cancel(e) {
-    const id = e.currentTarget.dataset.id
-    wx.showModal({
-      title: '取消任务',
-      content: '确认取消该巡检任务？（业务取消，不是设备急停）',
-      success: async (res) => {
-        if (!res.confirm) return
-        try {
-          await api.cancelTask(id)
-          wx.showToast({ title: '已取消', icon: 'none' })
-          this.load()
-        } catch (err) {
-          wx.showToast({ title: err.message || '取消失败', icon: 'none' })
-        }
-      },
-    })
-  },
-
-  async emergencyStop(e) {
-    const id = e.currentTarget.dataset.id
-    wx.showModal({
-      title: '远程急停',
-      editable: true,
-      placeholderText: '请输入急停原因（必填）',
-      success: async (res) => {
-        if (!res.confirm) return
-        const reason = (res.content || '').trim()
-        if (!reason) {
-          wx.showToast({ title: '必须填写急停原因', icon: 'none' })
-          return
-        }
-        try {
-          await api.emergencyStopTask(id, reason)
-          wx.showToast({ title: '急停已受理', icon: 'none' })
-          this.load()
-        } catch (err) {
-          wx.showToast({ title: err.message || '急停失败', icon: 'none' })
-        }
-      },
-    })
-  },
 })

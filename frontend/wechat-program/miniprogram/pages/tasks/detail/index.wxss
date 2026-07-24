@@ -54,34 +54,211 @@
   margin: 0;
 }
 
-.timeline { padding-left: 8rpx; }
-.timeline-item { display: flex; gap: 16rpx; margin-bottom: 20rpx; }
-.timeline-dot { width: 16rpx; height: 16rpx; border-radius: 50%; margin-top: 8rpx; flex-shrink: 0; background: var(--pi-primary); }
-.dot-danger { background: var(--pi-danger); }
-.dot-success { background: var(--pi-success); }
-.dot-warning { background: var(--pi-warning); }
-.dot-info { background: var(--pi-muted-light); }
-.ev-danger { color: var(--pi-danger); }
-.ev-success { color: var(--pi-success); }
-.ev-warning { color: var(--pi-warning); }
-.ev-primary { color: var(--pi-primary); }
-.ev-info { color: var(--pi-muted-light); }
-.timeline-body { flex: 1; }
-.timeline-msg { font-size: 26rpx; line-height: 1.5; }
-.timeline-time { font-size: 22rpx; color: var(--pi-muted-light); margin-bottom: 4rpx; }
+.task-error-panel {
+  margin-top: 24rpx;
+  padding: 20rpx 22rpx;
+  border-left: 5rpx solid var(--pi-danger);
+  border-radius: 10rpx;
+  background: var(--pi-danger-soft);
+  color: #b42318;
+}
+
+.task-error-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 10rpx;
+  font-size: 25rpx;
+  font-weight: 700;
+}
+
+.task-error-code {
+  overflow: hidden;
+  max-width: 60%;
+  font-size: 21rpx;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-error-message {
+  display: block;
+  font-size: 24rpx;
+  line-height: 1.6;
+  word-break: break-all;
+}
+
+.photo-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.photo-count {
+  color: var(--pi-muted-light);
+  font-size: 23rpx;
+  font-weight: 500;
+}
+
+.photo-load-error {
+  padding: 20rpx;
+  border-radius: 10rpx;
+  background: var(--pi-danger-soft);
+  color: var(--pi-danger);
+  font-size: 24rpx;
+  line-height: 1.5;
+}
+
+.checkpoint-photo-group {
+  padding: 24rpx 0;
+  border-top: 1rpx solid var(--pi-border-soft);
+}
+
+.checkpoint-photo-group:first-child {
+  padding-top: 8rpx;
+  border-top: none;
+}
+
+.checkpoint-photo-group:last-child {
+  padding-bottom: 0;
+}
+
+.checkpoint-photo-head {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  margin-bottom: 20rpx;
+}
+
+.checkpoint-seq {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: var(--pi-primary-soft);
+  color: var(--pi-primary);
+  font-size: 22rpx;
+  font-weight: 700;
+}
+
+.checkpoint-title-block {
+  min-width: 0;
+}
+
+.checkpoint-name,
+.checkpoint-summary {
+  display: block;
+}
+
+.checkpoint-name {
+  color: var(--pi-text);
+  font-size: 27rpx;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.checkpoint-summary {
+  margin-top: 4rpx;
+  color: var(--pi-muted-light);
+  font-size: 21rpx;
+  line-height: 1.4;
+}
+
+.inspection-photo-item {
+  padding: 20rpx 0;
+  border-top: 1rpx solid var(--pi-border-soft);
+}
+
+.inspection-photo-item:first-child {
+  padding-top: 0;
+  border-top: none;
+}
+
+.inspection-photo-item:last-child {
+  padding-bottom: 0;
+}
+
+.photo-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 14rpx;
+  color: var(--pi-muted);
+  font-size: 22rpx;
+}
+
+.photo-run-error,
+.photo-retention-note {
+  margin-bottom: 14rpx;
+  padding: 12rpx 16rpx;
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  line-height: 1.5;
+}
+
+.photo-run-error {
+  background: var(--pi-danger-soft);
+  color: var(--pi-danger);
+}
+
+.photo-retention-note {
+  background: var(--pi-info-soft);
+  color: var(--pi-muted);
+}
+
+.photo-images {
+  display: flex;
+  gap: 14rpx;
+}
+
+.photo-figure {
+  min-width: 0;
+  flex: 1;
+}
+
+.photo-images.single .photo-figure {
+  flex: none;
+  width: 100%;
+}
+
+.inspection-photo {
+  display: block;
+  width: 100%;
+  height: 190rpx;
+  border-radius: 10rpx;
+  background: #0f172a;
+}
+
+.photo-images.single .inspection-photo {
+  height: 280rpx;
+}
+
+.photo-caption {
+  display: block;
+  margin-top: 8rpx;
+  color: var(--pi-muted);
+  font-size: 21rpx;
+  text-align: center;
+}
+
+.photo-detection-note {
+  display: block;
+  margin-top: 14rpx;
+  color: var(--pi-muted-light);
+  font-size: 21rpx;
+  line-height: 1.5;
+}
 
 .list-item {
   display: flex;
   align-items: flex-start;
   gap: 12rpx;
   line-height: 1.5;
-}
-
-.event-img {
-  width: 100%;
-  height: 240rpx;
-  border-radius: 12rpx;
-  margin-top: 12rpx;
 }
 
 .map-head {
