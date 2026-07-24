@@ -19,7 +19,14 @@ const {
   showTaskError,
 } = require('../../utils/task-start')
 const { syncTabBar, refreshTabBarBadges } = require('../../utils/tab-page')
-const { DEFAULT_CENTER, isValidGeoPoint, normalizeGeoPoint, cloneCenter } = require('../../utils/geo-coord')
+const {
+  resolveRobotMapDisplay,
+  bridgeReachable,
+  appendPoseTrack,
+} = require('../../utils/ros-map-display')
+const { getUiPreferences, saveUiPreferences } = require('../../utils/ui-preferences')
+
+const POLL_MS = 5000
 
 function formatDefaultTaskName() {
   return `巡检任务 ${new Date().toLocaleDateString('zh-CN')}`
@@ -50,9 +57,14 @@ Page({
     activeTask: null,
     activeRoute: null,
     activeRouteName: '',
+    activeRobot: null,
     activeRobotName: '',
-    mapCenter: cloneCenter(DEFAULT_CENTER),
+    siteId: '',
     robotPos: null,
+    poseTrack: [],
+    showTrack: true,
+    bridgeOnline: false,
+    poseLabel: '',
     showCreate: false,
     form: { name: '', routeIndex: 0, robotIndex: 0 },
     readyRevision: null,
@@ -87,8 +99,105 @@ Page({
       canStartLocal: hasPermission(perms, 'task:start-local'),
       canControl: canControlTask(perms),
       canTakeover: canTakeoverTask(perms),
+      showTrack: getUiPreferences().showGpsTrack,
     })
     this.load()
+  },
+
+  onHide() {
+    this._stopPoll()
+  },
+
+  onUnload() {
+    this._stopPoll()
+  },
+
+  _startPoll() {
+    this._stopPoll()
+    if (!this.data.activeTask) return
+    this._pollTimer = setInterval(() => {
+      this.refreshActiveMap()
+    }, POLL_MS)
+  },
+
+  _stopPoll() {
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer)
+      this._pollTimer = null
+    }
+  },
+
+  async refreshActiveMap() {
+    const task = this.data.activeTask
+    const robot = this.data.activeRobot
+    const route = this.data.routes.find((r) => r.id === task?.routeId) || null
+    if (!task?.robotId || !robot) return
+    try {
+      const robotPayload = await api.getRobotTelemetry(task.robotId).catch(() => null)
+      const mapDisplay = resolveRobotMapDisplay(robot, robotPayload)
+      const poseTrack = this._mergePoseTrack(task.id, mapDisplay)
+      this.setData({
+        robotPos: mapDisplay.position,
+        poseTrack: this.data.showTrack ? poseTrack : [],
+        bridgeOnline: bridgeReachable(robotPayload),
+        poseLabel: mapDisplay.poseLabel,
+        siteId: robot.siteId || route?.siteId || '',
+      })
+    } catch {
+      // silent
+    }
+  },
+
+  _resetPoseTrack(taskId) {
+    this._poseTrackTaskId = taskId
+    this._poseTrack = []
+  },
+
+  _mergePoseTrack(taskId, mapDisplay) {
+    if (this._poseTrackTaskId !== taskId) {
+      this._resetPoseTrack(taskId)
+    }
+    if (mapDisplay?.live && mapDisplay.pose) {
+      this._poseTrack = appendPoseTrack(this._poseTrack, mapDisplay.pose)
+    }
+    return this._poseTrack
+  },
+
+  async _loadActiveMap(activeTask, routes, robots) {
+    if (!activeTask) {
+      return {
+        activeRoute: null,
+        activeRouteName: '',
+        activeRobot: null,
+        activeRobotName: '',
+        siteId: '',
+        robotPos: null,
+        poseTrack: [],
+        bridgeOnline: false,
+        poseLabel: '',
+      }
+    }
+    const activeRoute = routes.find((r) => r.id === activeTask.routeId) || null
+    const robot = robots.find((r) => r.id === activeTask.robotId) || null
+    let mapDisplay = { position: null, poseLabel: '等待 Bridge 上报 map 位姿' }
+    let bridgeOnline = false
+    if (robot?.id) {
+      const robotPayload = await api.getRobotTelemetry(robot.id).catch(() => null)
+      mapDisplay = resolveRobotMapDisplay(robot, robotPayload)
+      bridgeOnline = bridgeReachable(robotPayload)
+    }
+    const poseTrack = this._mergePoseTrack(activeTask.id, mapDisplay)
+    return {
+      activeRoute,
+      activeRouteName: activeRoute?.name || '-',
+      activeRobot: robot,
+      activeRobotName: robot?.name || '-',
+      siteId: robot?.siteId || activeRoute?.siteId || '',
+      robotPos: mapDisplay.position,
+      poseTrack: this.data.showTrack ? poseTrack : [],
+      bridgeOnline,
+      poseLabel: mapDisplay.poseLabel,
+    }
   },
 
   async load() {
@@ -105,34 +214,16 @@ Page({
       })
       const robotOptions = robots.map((r) => ({ ...r, label: `${r.name} (${r.status})` }))
       const activeTask = decoratedTasks.find((t) => isActiveTask(t, t.execution)) || null
-      let activeRoute = null
-      let activeRouteName = ''
-      let activeRobotName = ''
-      let mapCenter = cloneCenter(DEFAULT_CENTER)
-      let robotPos = null
-      if (activeTask) {
-        activeRoute = routes.find((r) => r.id === activeTask.routeId) || null
-        const robot = robots.find((r) => r.id === activeTask.robotId)
-        activeRouteName = activeRoute?.name || '-'
-        activeRobotName = robot?.name || '-'
-        const site = activeRoute ? sites.find((s) => s.id === activeRoute.siteId) : null
-        const fallbackCenter = normalizeGeoPoint(site?.center, DEFAULT_CENTER)
-        const routeStart = activeRoute?.path?.[0]
-        mapCenter = isValidGeoPoint(routeStart) ? normalizeGeoPoint(routeStart, fallbackCenter) : fallbackCenter
-        robotPos = isValidGeoPoint(robot?.position) ? normalizeGeoPoint(robot.position, fallbackCenter) : null
-      }
+      const activeMap = await this._loadActiveMap(activeTask, routeLabels, robots)
       this.setData({
         tasks: decoratedTasks,
         routes: routeLabels,
         robots,
         robotOptions,
         activeTask,
-        activeRoute,
-        activeRouteName,
-        activeRobotName,
-        mapCenter,
-        robotPos,
+        ...activeMap,
       })
+      this._startPoll()
     } catch (e) {
       wx.showToast({ title: e.message || '加载失败', icon: 'none' })
     }
@@ -250,6 +341,19 @@ Page({
 
   goDetail(e) {
     wx.navigateTo({ url: `/pages/tasks/detail/index?id=${e.currentTarget.dataset.id}` })
+  },
+
+  recenterMap() {
+    this.selectComponent('#activeRosMap')?.recenter?.()
+  },
+
+  toggleTrack() {
+    const showTrack = !this.data.showTrack
+    this.setData({
+      showTrack,
+      poseTrack: showTrack ? (this._poseTrack || []) : [],
+    })
+    saveUiPreferences({ showGpsTrack: showTrack })
   },
 
   async launch(e) {

@@ -1,0 +1,30 @@
+<view
+  class="ros-slam-map"
+  style="height: {{height}}rpx;"
+  catchwheel="onWheel"
+  catchtouchstart="onTouchStart"
+  catchtouchmove="onTouchMove"
+  catchtouchend="onTouchEnd"
+  catchtouchcancel="onTouchEnd"
+>
+  <canvas
+    type="2d"
+    class="ros-canvas"
+    disable-scroll
+  />
+  <view wx:if="{{mapLoading}}" class="map-empty">
+    <text>正在加载地图…</text>
+  </view>
+  <view wx:elif="{{!mapReady}}" class="map-empty">
+    <text>暂无 2D 建图数据</text>
+    <text class="map-empty-hint">请先在「巡检规划」中加载 YAML/PGM 地图、标注路线并保存到平台</text>
+  </view>
+  <view wx:if="{{mapReady}}" class="map-legend">
+    <view class="legend-item"><view class="dot start"></view><text>起点</text></view>
+    <view class="legend-item"><view class="dot target"></view><text>巡检点</text></view>
+    <view class="legend-item"><view class="dot plan"></view><text>规划路线</text></view>
+    <view wx:if="{{showTrack && trackPoints.length > 1}}" class="legend-item"><view class="dot track"></view><text>实际路线</text></view>
+    <view class="legend-item"><view class="dot robot"></view><text>机器人</text></view>
+    <view class="legend-item"><view class="dot robot-stale"></view><text>最后已知</text></view>
+  </view>
+</view>

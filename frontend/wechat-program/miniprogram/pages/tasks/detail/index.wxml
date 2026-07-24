@@ -24,24 +24,24 @@
   <view class="card" wx:if="{{route}}">
     <view class="card-title map-head">
       <text>轨迹地图</text>
-      <text wx:if="{{canViewTrack && trackPoints.length}}" class="track-toggle" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
+      <view class="map-toolbar">
+        <text class="link" bindtap="recenterMap">居中</text>
+        <text wx:if="{{poseTrack.length > 1}}" class="track-toggle" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
+      </view>
     </view>
-    <view wx:if="{{canViewLocation}}" class="gps-meta">
-      <text class="tag tag-{{locationSummary.modeLabel === '实时 GPS' ? 'success' : 'warning'}}">{{locationSummary.modeLabel}}</text>
-      <text class="gps-meta-text" wx:if="{{locationSummary.fixLabel !== '-'}}">{{locationSummary.fixLabel}}</text>
-      <text class="gps-meta-text muted" wx:if="{{locationSummary.meta}}">{{locationSummary.meta}}</text>
+    <view class="map-status">
+      <text class="tag tag-{{bridgeOnline ? 'success' : 'warning'}}">Bridge {{bridgeOnline ? '在线' : '离线'}}</text>
+      <text wx:if="{{poseLabel}}" class="muted pose-label">{{poseLabel}}</text>
     </view>
-    <map-view
-      center="{{mapCenter}}"
+    <ros-slam-map
+      id="rosSlamMap"
       route="{{route}}"
-      robotPosition="{{robotPos}}"
-      trackPoints="{{trackPoints}}"
-      showTrack="{{showTrack}}"
+      site-id="{{siteId}}"
+      robot-position="{{robotPos}}"
+      track-points="{{poseTrack}}"
+      show-track="{{showTrack}}"
+      height="560"
     />
-    <view class="map-legend">
-      <text class="legend-item"><text class="legend-line route" />规划路线</text>
-      <text class="legend-item"><text class="legend-line track" />实际路线</text>
-    </view>
   </view>
 
   <view class="card">

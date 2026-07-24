@@ -1,5 +1,6 @@
 {
   "navigationBarTitleText": "消息中心",
+  "onReachBottomDistance": 120,
   "usingComponents": {
     "page-header": "/components/page-header/index"
   }

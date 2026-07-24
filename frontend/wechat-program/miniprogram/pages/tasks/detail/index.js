@@ -21,14 +21,14 @@ const {
 const { formatDateTime } = require('../../../utils/date-time')
 const { formatBusinessMessage } = require('../../../utils/display-text')
 const { resolvePhotoSrc } = require('../../../utils/work-order-photo')
-const { DEFAULT_CENTER, isValidGeoPoint, normalizeGeoPoint, cloneCenter } = require('../../../utils/geo-coord')
 const {
-  locationLatLng,
-  defaultTrackQuery,
-  buildLocationSummary,
-  isGpsApiCachedUnavailable,
-} = require('../../../utils/robot-location')
+  resolveRobotMapDisplay,
+  bridgeReachable,
+  appendPoseTrack,
+} = require('../../../utils/ros-map-display')
 const { getUiPreferences, saveUiPreferences } = require('../../../utils/ui-preferences')
+
+const POLL_MS = 5000
 
 const EVENT_LABELS = {
   DISPATCH: '下发', ARRIVE: '到点', INSPECT: '采集', DETECT: '检测',
@@ -46,15 +46,14 @@ Page({
     task: null,
     route: null,
     routeName: '-',
+    robot: null,
     robotName: '-',
-    mapCenter: cloneCenter(DEFAULT_CENTER),
+    siteId: '',
     robotPos: null,
-    trackPoints: [],
+    poseTrack: [],
     showTrack: true,
-    canViewLocation: false,
-    canViewTrack: false,
-    gpsApiUnavailable: false,
-    locationSummary: { modeLabel: '无 GPS 位置', fixLabel: '-', meta: '' },
+    bridgeOnline: false,
+    poseLabel: '',
     checkpointTotal: 0,
     createdLabel: '-',
     startedLabel: '-',
@@ -83,10 +82,7 @@ Page({
     const app = getApp()
     if (!app.requireAuth()) return
     if (!app.requirePermission('task:view')) return
-    const user = app.globalData.user
     const perms = app.globalData.permissions
-    const canViewLocation = hasPermission(perms, 'robot:location:view')
-    const canViewTrack = hasPermission(perms, 'robot:track:view')
     this.setData({
       canLaunch: hasPermission(perms, 'task:dispatch')
         || hasPermission(perms, 'task:start-remote')
@@ -97,24 +93,85 @@ Page({
       canControl: canControlTask(perms),
       canTakeover: canTakeoverTask(perms),
       cancelLabel: cancelTaskLabel(perms),
-      canViewLocation,
-      canViewTrack,
+      showTrack: getUiPreferences().showGpsTrack,
     })
     if (this.data.taskId) {
-      this.setData({ showTrack: getUiPreferences().showGpsTrack })
-      this.load({ canViewLocation, canViewTrack })
+      this.load()
+      this._startPoll()
     }
   },
 
-  async load(options = {}) {
-    const canViewLocation = options.canViewLocation ?? this.data.canViewLocation
-    const canViewTrack = options.canViewTrack ?? this.data.canViewTrack
-    const [tasks, routes, robots, alarms, events] = await Promise.all([
+  onHide() {
+    this._stopPoll()
+  },
+
+  onUnload() {
+    this._stopPoll()
+  },
+
+  _startPoll() {
+    this._stopPoll()
+    this._pollTimer = setInterval(() => {
+      this.refreshMap()
+    }, POLL_MS)
+  },
+
+  _stopPoll() {
+    if (this._pollTimer) {
+      clearInterval(this._pollTimer)
+      this._pollTimer = null
+    }
+  },
+
+  _resetPoseTrack(taskId) {
+    this._poseTrackTaskId = taskId
+    this._poseTrack = []
+  },
+
+  _mergePoseTrack(taskId, mapDisplay) {
+    if (this._poseTrackTaskId !== taskId) {
+      this._resetPoseTrack(taskId)
+    }
+    if (mapDisplay?.live && mapDisplay.pose) {
+      this._poseTrack = appendPoseTrack(this._poseTrack, mapDisplay.pose)
+    }
+    return this._poseTrack
+  },
+
+  _applyMapDisplay(task, robot, route, robotPayload) {
+    const mapDisplay = resolveRobotMapDisplay(robot, robotPayload)
+    const poseTrack = this._mergePoseTrack(task?.id, mapDisplay)
+    return {
+      robotPos: mapDisplay.position,
+      poseLabel: mapDisplay.poseLabel,
+      poseTrack: this.data.showTrack ? poseTrack : [],
+      bridgeOnline: bridgeReachable(robotPayload),
+      siteId: robot?.siteId || route?.siteId || '',
+    }
+  },
+
+  async refreshMap() {
+    const task = this.data.task
+    const robot = this.data.robot
+    const route = this.data.route
+    if (!task?.robotId) return
+    try {
+      const robotPayload = await api.getRobotTelemetry(task.robotId).catch(() => null)
+      const map = this._applyMapDisplay(task, robot, route, robotPayload)
+      this.setData(map)
+    } catch {
+      // silent
+    }
+  },
+
+  async load() {
+    const [tasks, routes, robots, alarms, events, sites] = await Promise.all([
       api.getTasks(),
       api.getRoutes(),
       api.getRobots(),
       api.getAlarms(),
       api.getTaskEvents(this.data.taskId),
+      api.getSites(),
     ])
     const task = tasks.find((t) => t.id === this.data.taskId)
     const execution = task?.executionId
@@ -139,35 +196,20 @@ Page({
       evType: EVENT_TYPES[e.type] || 'primary',
       message: formatBusinessMessage(e.message),
     }))
-    const fallbackCenter = normalizeGeoPoint(null, DEFAULT_CENTER)
-    const routeStart = route?.path?.[0]
-    let robotLocation = null
-    let track = null
-    const apiConfig = require('../../../config/api')
-    let gpsApiUnavailable = isGpsApiCachedUnavailable(apiConfig.baseUrl) || this.data.gpsApiUnavailable
-    if (task?.robotId && !gpsApiUnavailable) {
-      const gpsData = await api.fetchRobotGpsData(task.robotId, {
-        canViewLocation,
-        canViewTrack,
-        trackQuery: defaultTrackQuery({ start: task.startedAt || undefined }),
-      })
-      robotLocation = gpsData.robotLocation
-      track = gpsData.track
-      gpsApiUnavailable = gpsData.gpsApiUnavailable
-    }
-    const gpsPos = locationLatLng(robotLocation)
-    const legacyPos = isValidGeoPoint(robot?.position)
-      ? normalizeGeoPoint(robot.position, fallbackCenter)
+
+    const map = task
+      ? this._applyMapDisplay(
+        task,
+        robot,
+        route,
+        await api.getRobotTelemetry(task.robotId).catch(() => null),
+      )
       : null
-    const robotPos = gpsPos || legacyPos
-    const mapCenter = robotPos
-      ? cloneCenter(robotPos)
-      : (isValidGeoPoint(routeStart) ? normalizeGeoPoint(routeStart, fallbackCenter) : fallbackCenter)
-    const trackPoints = track?.points || []
     const perms = getApp().globalData.permissions
     const taskForPerm = task
       ? { ...task, displayStatus, executionId: task.executionId }
       : null
+
     this.setData({
       task: decoratedTask,
       execution,
@@ -178,19 +220,16 @@ Page({
       canEstop: taskForPerm ? canEstopTask(taskForPerm, perms) : false,
       route,
       routeName: route?.name || '-',
+      robot,
       robotName: robot?.name || '-',
-      robotPos,
-      trackPoints,
-      gpsApiUnavailable,
-      locationSummary: buildLocationSummary(robotLocation, {
-        gpsApiUnavailable,
-        legacyPos: !!legacyPos,
-        hasRoute: !!route,
-      }),
+      siteId: map?.siteId || '',
+      robotPos: map?.robotPos || null,
+      poseTrack: map?.poseTrack || [],
+      bridgeOnline: map?.bridgeOnline || false,
+      poseLabel: map?.poseLabel || '',
       checkpointTotal: route?.checkpoints?.length || 0,
       createdLabel: task ? fmt(task.createdAt) : '-',
       startedLabel: task ? fmt(task.startedAt) : '-',
-      mapCenter,
       events: timeline,
       taskAlarms: alarms
         .filter((a) => a.taskId === this.data.taskId)
@@ -209,8 +248,15 @@ Page({
 
   toggleTrack() {
     const showTrack = !this.data.showTrack
-    this.setData({ showTrack })
+    this.setData({
+      showTrack,
+      poseTrack: showTrack ? (this._poseTrack || []) : [],
+    })
     saveUiPreferences({ showGpsTrack: showTrack })
+  },
+
+  recenterMap() {
+    this.selectComponent('#rosSlamMap')?.recenter?.()
   },
 
   async launch() {

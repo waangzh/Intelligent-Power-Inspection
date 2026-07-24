@@ -1,0 +1,73 @@
+.ros-slam-map {
+  position: relative;
+  width: 100%;
+  background: #eef2f6;
+  border-radius: 12rpx;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.ros-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 1;
+}
+
+.map-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12rpx;
+  padding: 32rpx;
+  color: #b8c5d6;
+  font-size: 28rpx;
+  text-align: center;
+  background: rgba(13, 33, 55, 0.72);
+}
+
+.map-empty-hint {
+  font-size: 24rpx;
+  color: #8a9bb0;
+  max-width: 520rpx;
+}
+
+.map-legend {
+  position: absolute;
+  bottom: 16rpx;
+  left: 16rpx;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  padding: 10rpx 16rpx;
+  background: rgba(0, 0, 0, 0.55);
+  border-radius: 8rpx;
+  font-size: 22rpx;
+  color: #fff;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+}
+
+.dot.start { background: #0f766e; }
+.dot.target { background: #2563eb; }
+.dot.plan { width: 24rpx; height: 0; border-radius: 0; border-top: 4rpx dashed #2563eb; background: transparent; }
+.dot.track { width: 24rpx; height: 6rpx; border-radius: 3rpx; background: #16a34a; }
+.dot.robot { background: #1a5fb4; border-radius: 4rpx; }
+.dot.robot-stale { background: #64748b; border-radius: 4rpx; opacity: 0.85; }

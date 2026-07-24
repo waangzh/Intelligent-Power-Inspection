@@ -1,13 +1,14 @@
 <map
   id="piMap"
   class="map"
+  style="height: {{height}}rpx;"
   longitude="{{longitude}}"
   latitude="{{latitude}}"
   scale="{{scale}}"
   markers="{{markers}}"
   polyline="{{polyline}}"
   polygons="{{polygons}}"
-  show-location
+  show-location="{{showLocation}}"
   bindtap="onTap"
   bindmarkertap="onMarkerTap"
 />

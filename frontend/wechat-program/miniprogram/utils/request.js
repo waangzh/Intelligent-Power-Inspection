@@ -183,6 +183,13 @@ function tryRefreshSession() {
   return refreshPromise
 }
 
+function hasUsableSession() {
+  const session = readSession()
+  if (!session?.token) return false
+  if (!session.expiresAt) return true
+  return Date.now() < session.expiresAt - 30_000
+}
+
 /** 启动或发请求前：access token 将过期且有 refresh cookie 时先静默续期，减少 401 日志 */
 function ensureSessionFresh() {
   const session = readSession()
@@ -378,6 +385,12 @@ function uploadFile({ url, filePath, name = 'file', formData = {}, auth = true, 
   })
 }
 
+function clearStoredAuth() {
+  writeSession(null)
+  clearRefreshCookie()
+  clearSessionApiBase()
+}
+
 module.exports = {
   request,
   get,
@@ -387,6 +400,9 @@ module.exports = {
   del,
   uploadFile,
   ensureSessionFresh,
+  hasUsableSession,
   invalidateSessionIfApiBaseChanged,
   markSessionApiBase,
+  clearStoredAuth,
+  writeSession,
 }

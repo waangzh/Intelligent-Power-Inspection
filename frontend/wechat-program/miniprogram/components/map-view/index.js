@@ -9,9 +9,10 @@ Component({
     robotPosition: { type: Object, value: null },
     trackPoints: { type: Array, value: [] },
     showTrack: { type: Boolean, value: true },
+    showLocation: { type: Boolean, value: false },
     editable: { type: Boolean, value: false },
     drawMode: { type: Boolean, value: false },
-    height: { type: Number, value: 360 },
+    height: { type: Number, value: 480 },
   },
   data: {
     latitude: DEFAULT_CENTER.lat,
@@ -55,13 +56,20 @@ Component({
 
       const robotPoint = toMapPoint(robot)
       if (robotPoint) {
+        const stale = robot && robot.stale === true
         markers.push({
           id: id++,
           latitude: robotPoint.latitude,
           longitude: robotPoint.longitude,
           width: 28,
           height: 28,
-          label: { content: '机', color: '#fff', bgColor: '#12b76a', padding: 6, borderRadius: 14 },
+          label: {
+            content: stale ? '末' : '机',
+            color: '#fff',
+            bgColor: stale ? '#64748b' : '#12b76a',
+            padding: 6,
+            borderRadius: 14,
+          },
         })
       }
 
