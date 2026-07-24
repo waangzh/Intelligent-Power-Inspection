@@ -116,6 +116,27 @@ class RobotInspectionDetectionControllerTests {
   }
 
   @Test
+  void taskViewerCanReadInspectionImagesButCannotImportThem() throws Exception {
+    String adminToken = login("admin", "Admin@123");
+    String viewerToken = login("viewer", "View@123");
+    String imageId = importedImageId(adminToken, "task_demo_active", "robot_demo_004", "cp_demo_101");
+
+    mockMvc.perform(get("/api/v1/robot-inspection-images")
+        .queryParam("taskId", "task_demo_active")
+        .header("Authorization", bearer(viewerToken)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.data.items[0].id").value(imageId));
+
+    mockMvc.perform(get("/api/v1/robot-inspection-images/" + imageId)
+        .header("Authorization", bearer(viewerToken)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.data.id").value(imageId));
+
+    mockMvc.perform(importImage(viewerToken, "task_demo_active", "robot_demo_004", "cp_demo_101"))
+      .andExpect(status().isForbidden());
+  }
+
+  @Test
   void imageIdDetectionUsesControlledModelUrlAndPersistsResult() throws Exception {
     given(locateAnythingGateway.detectCheckpoint(any())).willReturn(new LocateAnythingResult(List.of(
       new LocateAnythingFinding("person_custom", "PERSON", "定位图像中所有清晰可见的人员", 0.0,

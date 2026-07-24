@@ -169,57 +169,73 @@
         </el-card>
 
         <el-card shadow="never">
-          <template #header>执行时间线</template>
-          <el-timeline v-if="events.length">
-            <el-timeline-item
-              v-for="ev in events"
-              :key="ev.id"
-              :timestamp="fmt(ev.createdAt)"
-              placement="top"
-              :type="timelineType(ev.type)"
-            >
-              <p><strong>{{ eventLabel(ev.type) }}</strong> — {{ ev.message }}</p>
-              <p v-if="ev.checkpointName" class="muted">检查点: {{ ev.checkpointName }}</p>
-              <img v-if="ev.imageUrl" :src="ev.imageUrl" class="ev-img" alt="截图" />
-            </el-timeline-item>
-          </el-timeline>
-          <div v-else class="empty-hint">暂无执行记录，下发任务后将自动生成</div>
-          <ListPagination :total="taskStore.eventTotals[taskId] ?? 0" :page="eventPage" @change="loadEventPage" />
-        </el-card>
-
-        <el-card shadow="never" style="margin-top: 16px">
-          <template #header>模型检测结果</template>
-          <div v-if="taskRuns.length" class="detection-run-list">
-            <article v-for="run in taskRuns" :key="run.runId" class="detection-run-item">
-              <div class="run-meta">
-                <strong>{{ run.checkpointId || '未关联检查点' }}</strong>
-                <el-tag size="small" :type="run.status === 'SUCCEEDED' ? 'success' : run.status === 'FAILED' ? 'danger' : 'warning'">
-                  {{ run.status === 'SUCCEEDED' ? '成功' : run.status === 'FAILED' ? '失败' : '检测中' }}
-                </el-tag>
-                <span>{{ run.createdAt ? fmt(run.createdAt) : '-' }}</span>
+          <template #header>
+            <div class="photo-section-header">
+              <span>巡检照片</span>
+              <span>{{ taskPhotos.length }} 张</span>
+            </div>
+          </template>
+          <el-collapse v-if="taskPhotos.length" v-model="expandedPhotoGroups" class="photo-checkpoint-collapse">
+            <el-collapse-item v-for="group in taskPhotoGroups" :key="group.id" :name="group.id">
+              <template #title>
+                <div class="checkpoint-group-title">
+                  <span class="checkpoint-seq">{{ group.seq ?? '-' }}</span>
+                  <span class="checkpoint-name">{{ group.name }}</span>
+                  <span class="checkpoint-summary">
+                    {{ group.photos.length }} 张照片
+                    <template v-if="group.detectionCount"> · {{ group.detectionCount }} 张有检测结果</template>
+                  </span>
+                </div>
+              </template>
+              <div class="inspection-photo-list">
+                <article v-for="photo in group.photos" :key="photo.id" class="inspection-photo-item">
+                  <div class="photo-meta">
+                    <span>{{ fmt(photo.capturedAt) }}</span>
+                    <el-tag v-if="photo.run" size="small" :type="detectionStatusType(photo.run)">
+                      {{ detectionStatusLabel(photo.run) }}
+                    </el-tag>
+                    <el-tag v-else size="small" type="info" effect="plain">仅巡检照片</el-tag>
+                  </div>
+                  <p v-if="photo.run?.errorMessage" class="muted">{{ photo.run.errorMessage }}</p>
+                  <p v-if="!photo.originalAvailable" class="muted">原始图片已按保留策略清理</p>
+                  <div class="photo-images" :class="{ single: !photo.run?.resultImageUrl }">
+                    <figure v-if="photo.originalAvailable && photo.imageUrl">
+                      <img :src="photo.imageUrl" :alt="`${group.name}巡检照片`" />
+                      <figcaption>机器人巡检原图</figcaption>
+                    </figure>
+                    <figure v-if="photo.run?.resultImageUrl">
+                      <img :src="photo.run.resultImageUrl" :alt="`${group.name}模型标注结果`" />
+                      <figcaption>模型标注结果</figcaption>
+                    </figure>
+                  </div>
+                  <p v-if="photo.run" class="muted">定位结果 {{ photo.run.findings.length }} 项；定位结果不等于异常结论</p>
+                </article>
               </div>
-              <p v-if="run.errorMessage" class="muted">{{ run.errorMessage }}</p>
-              <p v-if="run.originalAvailable === false" class="muted">原始图片已按保留策略清理</p>
-              <div class="run-images">
-                <img v-if="run.inputImageUrl" :src="run.inputImageUrl" alt="机器人原始图片" />
-                <img v-if="run.resultImageUrl" :src="run.resultImageUrl" alt="LocateAnything 标注结果" />
-              </div>
-              <p class="muted">定位结果 {{ run.findings.length }} 项；定位结果不等于异常结论</p>
-            </article>
-          </div>
-          <div v-else class="empty-hint">暂无模型检测结果</div>
+            </el-collapse-item>
+          </el-collapse>
+          <div v-else class="empty-hint">暂无机器人巡检照片</div>
         </el-card>
       </el-col>
 
       <el-col :span="10">
         <el-card shadow="never" style="margin-bottom: 16px">
-          <template #header>轨迹地图</template>
-          <div style="height: 280px">
-            <Map2D
-              :center="mapCenter"
-              :fallback-center="fallbackCenter"
-              :route="route ?? null"
+          <template #header>
+            <div class="route-map-header">
+              <span>任务二维路线图</span>
+              <el-tag v-if="taskRevision" size="small" effect="plain">修订 {{ taskRevision.revisionNo }}</el-tag>
+            </div>
+          </template>
+          <div v-loading="routeRevisionLoading" class="task-route-map">
+            <div v-if="routeRevisionError" class="route-map-error">{{ routeRevisionError }}</div>
+            <RosSlamMonitorMap
+              v-else
+              compact
+              :route="taskRoutePreview"
               :robot-position="robotPos"
+              :task-progress="execution?.progress ?? task.progress"
+              :active-target-id="execution?.currentTargetId"
+              :alarm-checkpoint-ids="alarmCheckpointIds"
+              :route-abnormal="['FAILED', 'ESTOPPED', 'START_FAILED'].includes(taskStore.statusOf(task))"
             />
           </div>
         </el-card>
@@ -241,22 +257,22 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Pointer, VideoPlay } from '@element-plus/icons-vue'
-import Map2D from '@/components/Map2D.vue'
+import { resourcesApi } from '@/api/resources'
 import PageHeader from '@/components/PageHeader.vue'
-import ListPagination from '@/components/ListPagination.vue'
+import RosSlamMonitorMap from '@/components/RosSlamMonitorMap.vue'
 import TaskStatusTag from '@/components/TaskStatusTag.vue'
 import { usePermission } from '@/composables/usePermission'
 import { useAlarmStore } from '@/stores/alarm'
 import { useRobotStore } from '@/stores/robot'
 import { useRouteStore } from '@/stores/route'
-import { useSiteStore } from '@/stores/site'
 import { useTaskStore } from '@/stores/task'
 import { useDetectionStore } from '@/stores/detection'
-import type { DetectionRun, TaskEvent } from '@/types'
+import type { DetectionRun, RobotInspectionImage, Route, RouteRevision } from '@/types'
+import type { RouteExecutorDocument, RouteTarget } from '@/types/routeExecutor'
 import { DEPLOYMENT_STATE_LABELS } from '@/utils/routeDeployment'
 import { startReceiptOf } from '@/utils/taskExecution'
 
@@ -264,27 +280,81 @@ const router = useRouter()
 const routeParam = useRoute()
 const taskStore = useTaskStore()
 const detectionStore = useDetectionStore()
-const eventPage = ref(0)
 const startBusy = ref(false)
+const expandedPhotoGroups = ref<string[]>([])
+const taskRevision = ref<RouteRevision | null>(null)
+const routeRevisionLoading = ref(false)
+const routeRevisionError = ref('')
 const routeStore = useRouteStore()
 const robotStore = useRobotStore()
 const alarmStore = useAlarmStore()
-const siteStore = useSiteStore()
 const { can } = usePermission()
 
 const taskId = computed(() => routeParam.params.id as string)
 const task = computed(() => taskStore.getTaskById(taskId.value))
 const route = computed(() => (task.value ? routeStore.getRouteById(task.value.routeId) : undefined))
 const robot = computed(() => (task.value ? robotStore.getRobotById(task.value.robotId) : undefined))
-const events = computed(() => taskStore.getEventsByTask(taskId.value))
 const taskRuns = computed<DetectionRun[]>(() => detectionStore.runs.filter((run) => run.taskId === taskId.value))
-
-function loadEventPage(page: number) {
-  eventPage.value = page
-  void taskStore.refreshEvents(taskId.value, { page, size: 20 })
-}
+type TaskPhoto = RobotInspectionImage & { run?: DetectionRun }
+const taskPhotos = computed<TaskPhoto[]>(() => detectionStore.images
+  .filter((image) => image.taskId === taskId.value)
+  .map((image) => ({
+    ...image,
+    run: taskRuns.value.find((run) => run.imageId === image.id),
+  })))
 const taskAlarms = computed(() => alarmStore.alarms.filter((a) => a.taskId === taskId.value))
 const execution = computed(() => taskStore.executionFor(taskId.value))
+const taskRevisionId = computed(() => execution.value?.routeRevisionId ?? task.value?.routeRevisionId)
+const taskRoutePreview = computed<Route | null>(() => {
+  const currentRoute = route.value
+  if (!currentRoute) return null
+  if (!taskRevisionId.value) return currentRoute
+  if (taskRevision.value?.id !== taskRevisionId.value) return null
+  return {
+    ...currentRoute,
+    mapId: taskRevision.value.mapAssetId,
+    executorJson: taskRevision.value.executorJson as unknown as RouteExecutorDocument,
+  }
+})
+const taskCheckpointMeta = computed(() => {
+  const doc = taskRoutePreview.value?.executorJson
+  if (doc) {
+    const activeRoute = doc.routes.find((item) => item.id === doc.active_route_id) ?? doc.routes[0]
+    const targetsById = new Map(doc.targets.map((target) => [target.id, target]))
+    const targets = activeRoute?.target_ids?.length
+      ? activeRoute.target_ids
+        .map((id) => targetsById.get(id))
+        .filter((target): target is RouteTarget => Boolean(target))
+      : doc.targets
+    return new Map(targets.map((target, index) => [target.id, { name: target.name, seq: index + 1 }]))
+  }
+  return new Map((route.value?.checkpoints ?? []).map((checkpoint) => [
+    checkpoint.id,
+    { name: checkpoint.name, seq: checkpoint.seq },
+  ]))
+})
+const taskPhotoGroups = computed(() => {
+  const groups = new Map<string, { id: string; name: string; seq: number | null; photos: TaskPhoto[] }>()
+  for (const photo of taskPhotos.value) {
+    const checkpoint = taskCheckpointMeta.value.get(photo.checkpointId)
+    const group = groups.get(photo.checkpointId) ?? {
+      id: photo.checkpointId,
+      name: checkpoint?.name || photo.checkpointName || photo.checkpointId,
+      seq: checkpoint?.seq ?? null,
+      photos: [],
+    }
+    group.photos.push(photo)
+    groups.set(photo.checkpointId, group)
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      detectionCount: group.photos.filter((photo) => photo.run).length,
+      photos: group.photos.sort((left, right) => Number(Boolean(right.run)) - Number(Boolean(left.run))),
+    }))
+    .sort((left, right) => (left.seq ?? Number.MAX_SAFE_INTEGER) - (right.seq ?? Number.MAX_SAFE_INTEGER)
+      || left.name.localeCompare(right.name, 'zh-CN'))
+})
 const eligibility = computed(() => taskStore.eligibilityFor(taskId.value))
 const controlBusy = computed(() => !!taskStore.controlInFlight[taskId.value])
 const executionStatus = computed(() => execution.value?.status)
@@ -325,11 +395,31 @@ const commandFeedback = computed(() => {
 
 const startReceipt = computed(() => startReceiptOf(execution.value))
 
-const fallbackCenter = computed(() =>
-  route.value ? siteStore.getSiteById(route.value.siteId)?.center ?? siteStore.sites[0]?.center : siteStore.sites[0]?.center,
-)
-const mapCenter = computed(() => route.value?.path[0] ?? fallbackCenter.value ?? { lat: 30.27, lng: 120.15 })
 const robotPos = computed(() => robot.value?.position ?? null)
+const alarmCheckpointIds = computed(() => taskAlarms.value
+  .map((alarm) => alarm.checkpointId)
+  .filter((checkpointId): checkpointId is string => Boolean(checkpointId)))
+
+watch(taskId, () => {
+  expandedPhotoGroups.value = []
+})
+
+watch(taskRevisionId, async (revisionId) => {
+  taskRevision.value = null
+  routeRevisionError.value = ''
+  if (!revisionId) return
+  routeRevisionLoading.value = true
+  try {
+    const revision = await resourcesApi.getRouteRevision(revisionId)
+    if (taskRevisionId.value === revisionId) taskRevision.value = revision
+  } catch (error) {
+    if (taskRevisionId.value === revisionId) {
+      routeRevisionError.value = error instanceof Error ? error.message : '任务路线修订加载失败'
+    }
+  } finally {
+    if (taskRevisionId.value === revisionId) routeRevisionLoading.value = false
+  }
+}, { immediate: true })
 
 const breadcrumbs = [
   { label: '巡检业务' },
@@ -341,11 +431,12 @@ function fmt(iso: string) {
   return new Date(iso).toLocaleString('zh-CN')
 }
 
-function eventLabel(type: TaskEvent['type']) {
-  return {
-    DISPATCH: '下发', ARRIVE: '到点', INSPECT: '采集', DETECT: '检测',
-    ALARM: '告警', PAUSE: '暂停', RESUME: '执行', COMPLETE: '完成', VOICE: '语音',
-  }[type]
+function detectionStatusLabel(run: DetectionRun) {
+  return run.status === 'SUCCEEDED' ? '检测成功' : run.status === 'FAILED' ? '检测失败' : '检测中'
+}
+
+function detectionStatusType(run: DetectionRun) {
+  return run.status === 'SUCCEEDED' ? 'success' : run.status === 'FAILED' ? 'danger' : 'warning'
 }
 
 const eligibilityReason = computed(() => {
@@ -414,12 +505,6 @@ function confirmRemoteStart() {
     '确认远程立即启动',
     { type: 'warning', confirmButtonText: '确认启动', cancelButtonText: '取消' },
   ).then(() => startInspection('REMOTE_IMMEDIATE')).catch(() => {})
-}
-
-function timelineType(type: TaskEvent['type']) {
-  if (type === 'ALARM') return 'danger'
-  if (type === 'COMPLETE') return 'success'
-  return 'primary'
 }
 
 async function sendControl(action: 'PAUSE' | 'RESUME') {
@@ -596,48 +681,174 @@ function openAgent() {
   color: #909399;
 }
 
-.ev-img {
-  margin-top: 8px;
-  max-width: 200px;
-  border-radius: 6px;
-}
-
-.detection-run-list {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.detection-run-item {
-  padding: 10px;
-  border: 1px solid #d7dde8;
-  background: #f8fafc;
-}
-
-.run-meta {
+.photo-section-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
+  justify-content: space-between;
 }
 
-.run-meta span {
-  margin-left: auto;
-  color: #909399;
+.photo-section-header span:last-child {
+  color: var(--pi-muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.photo-checkpoint-collapse {
+  border-top: 0;
+}
+
+.photo-checkpoint-collapse :deep(.el-collapse-item__header) {
+  min-height: 54px;
+  height: auto;
+  padding: 8px 4px;
+  line-height: 1.35;
+}
+
+.photo-checkpoint-collapse :deep(.el-collapse-item__content) {
+  padding: 0 4px 14px 42px;
+}
+
+.checkpoint-group-title {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  padding-right: 10px;
+}
+
+.checkpoint-seq {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #b9d2f7;
+  border-radius: 50%;
+  color: var(--pi-primary);
+  font-size: 12px;
+  font-weight: 700;
+  background: #eef5ff;
+}
+
+.checkpoint-name {
+  overflow: hidden;
+  color: var(--pi-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.checkpoint-summary {
+  color: var(--pi-muted);
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.inspection-photo-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.inspection-photo-item {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--pi-border-soft);
+}
+
+.inspection-photo-item:first-child {
+  padding-top: 0;
+}
+
+.inspection-photo-item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.photo-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.photo-meta span {
+  color: var(--pi-muted);
   font-size: 12px;
 }
 
-.run-images {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+.route-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.run-images img {
+.task-route-map {
+  position: relative;
+  height: 420px;
+  overflow: hidden;
+  background: #f5f8fb;
+}
+
+.route-map-error {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  color: var(--el-color-danger);
+  font-size: 13px;
+  text-align: center;
+}
+
+.photo-images {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.photo-images.single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.photo-images figure {
+  min-width: 0;
+  margin: 0;
+}
+
+.photo-images img {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 3;
   object-fit: contain;
   background: #0f172a;
+  border-radius: 4px;
+}
+
+.photo-images figcaption {
+  margin-top: 6px;
+  color: var(--pi-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .checkpoint-group-title {
+    grid-template-columns: 28px minmax(0, 1fr);
+  }
+
+  .checkpoint-summary {
+    grid-column: 2;
+    white-space: normal;
+  }
+
+  .photo-checkpoint-collapse :deep(.el-collapse-item__content) {
+    padding-left: 4px;
+  }
+
+  .photo-images {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

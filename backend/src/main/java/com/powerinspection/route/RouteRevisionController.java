@@ -87,7 +87,7 @@ public class RouteRevisionController {
   public ApiResponse<Map<String, Object>> get(@PathVariable String revisionId,
       @RequestHeader(value = "Authorization", required = false) String authorization) {
     if (!robotBridgeIdMapper.isBridgePlatformRequest(authorization)) {
-      permissionService.require(currentUser.get(), Permission.ROUTE_EDIT);
+      permissionService.requireAny(currentUser.get(), Permission.ROUTE_EDIT, Permission.TASK_VIEW);
     }
     return ApiResponse.ok(routeRevisionService.get(revisionId));
   }

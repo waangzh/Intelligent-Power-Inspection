@@ -2,7 +2,7 @@
   <div
     ref="wrapRef"
     class="ros-monitor-map"
-    :class="{ dragging: pointerState.active }"
+    :class="{ dragging: pointerState.active, compact }"
     @wheel.prevent="onWheel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -19,15 +19,7 @@
       <small>请先为当前路线关联已审核的 ROS 栅格地图</small>
     </div>
 
-    <div v-if="showConnectionAlert && mapReady" class="connection-alert">
-      <strong>实时数据已中断</strong>
-      <span>最后位置：{{ lastPositionAt || '未知' }}</span>
-    </div>
-    <div v-else-if="showTrackingAlert && mapReady" class="tracking-alert">
-      <strong>{{ trackingAlert }}</strong>
-    </div>
-
-    <div v-if="mapReady" class="map-legend" aria-label="地图图例">
+    <div v-if="mapReady && !compact" class="map-legend" aria-label="地图图例">
       <strong>图例</strong>
       <span><i class="robot-symbol" />机器人位置及朝向</span>
       <span><i class="line completed" />已完成路线</span>
@@ -37,7 +29,7 @@
       <span><i class="zone" />禁行区</span>
     </div>
 
-    <div v-if="mapReady" class="map-scale">滚轮缩放 · 拖拽平移</div>
+    <div v-if="mapReady && !compact" class="map-scale">滚轮缩放 · 拖拽平移</div>
   </div>
 </template>
 
@@ -63,9 +55,7 @@ const props = withDefaults(defineProps<{
   activeTargetId?: string | null
   alarmCheckpointIds?: string[]
   routeAbnormal?: boolean
-  offline?: boolean
-  lastPositionAt?: string
-  trackingAlert?: string
+  compact?: boolean
 }>(), {
   route: null,
   robotPosition: null,
@@ -73,24 +63,17 @@ const props = withDefaults(defineProps<{
   activeTargetId: null,
   alarmCheckpointIds: () => [],
   routeAbnormal: false,
-  offline: false,
-  lastPositionAt: '',
-  trackingAlert: '',
+  compact: false,
 })
 
-const ALERT_DISPLAY_DURATION_MS = 5000
 const wrapRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const map = reactive<RosMapState>(createDefaultMapState())
 const view = reactive({ scale: 1, offsetX: 0, offsetY: 0 })
 const pointerState = reactive({ active: false, x: 0, y: 0 })
-const showConnectionAlert = ref(false)
-const showTrackingAlert = ref(false)
 const mapBitmapCanvas = document.createElement('canvas')
 let mapBitmapCtx = mapBitmapCanvas.getContext('2d')
 let resizeObserver: ResizeObserver | null = null
-let connectionAlertTimer: ReturnType<typeof setTimeout> | undefined
-let trackingAlertTimer: ReturnType<typeof setTimeout> | undefined
 
 const mapReady = computed(() => Boolean(map.width && map.height && map.pixels))
 const mapLoading = ref(false)
@@ -100,7 +83,7 @@ function fitToScreen() {
   const wrap = wrapRef.value
   if (!wrap || !map.width || !map.height) return
   const rect = wrap.getBoundingClientRect()
-  const padding = 42
+  const padding = props.compact ? 18 : 42
   const scaleX = (rect.width - padding * 2) / map.width
   const scaleY = (rect.height - padding * 2) / map.height
   view.scale = Math.min(scaleX, scaleY, 5)
@@ -268,15 +251,22 @@ function drawRoute(ctx: CanvasRenderingContext2D, doc: RouteExecutorDocument) {
     }
   }
 
-  drawWaypoint(ctx, start.x, start.y, 'start', 'S')
+  drawWaypoint(ctx, start.x, start.y, 'start', 'S', '起点')
   targets.forEach((target, index) => {
     const isEnd = index === targets.length - 1
-    drawWaypoint(ctx, target.pose.x, target.pose.y, isEnd ? 'end' : 'target', isEnd ? 'E' : String(index + 1))
+    drawWaypoint(ctx, target.pose.x, target.pose.y, isEnd ? 'end' : 'target', String(index + 1), target.name)
     if (props.alarmCheckpointIds.includes(target.id)) drawAlarm(ctx, target.pose.x, target.pose.y)
   })
 }
 
-function drawWaypoint(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'start' | 'target' | 'end', label: string) {
+function drawWaypoint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'start' | 'target' | 'end',
+  label: string,
+  name: string,
+) {
   const point = mapToPixel(map, x, y)
   const colors = { start: '#2da76f', target: '#2f80ed', end: '#f04438' }
   ctx.save()
@@ -292,6 +282,16 @@ function drawWaypoint(ctx: CanvasRenderingContext2D, x: number, y: number, kind:
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, point.x, point.y + 0.25 / view.scale)
+  if (props.compact) {
+    const displayName = name.length > 12 ? `${name.slice(0, 12)}…` : name
+    ctx.font = `600 ${11 / view.scale}px "Segoe UI", sans-serif`
+    ctx.textAlign = 'left'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)'
+    ctx.lineWidth = 3 / view.scale
+    ctx.strokeText(displayName, point.x + 12 / view.scale, point.y)
+    ctx.fillStyle = '#23466f'
+    ctx.fillText(displayName, point.x + 12 / view.scale, point.y)
+  }
   ctx.restore()
 }
 
@@ -430,41 +430,9 @@ function resizeCanvas() {
   recenter()
 }
 
-function hideTrackingAlert() {
-  if (trackingAlertTimer) clearTimeout(trackingAlertTimer)
-  trackingAlertTimer = undefined
-  showTrackingAlert.value = false
-}
-
-function showTrackingAlertTemporarily() {
-  hideTrackingAlert()
-  if (!props.trackingAlert || showConnectionAlert.value) return
-  showTrackingAlert.value = true
-  trackingAlertTimer = setTimeout(() => {
-    showTrackingAlert.value = false
-    trackingAlertTimer = undefined
-  }, ALERT_DISPLAY_DURATION_MS)
-}
-
 watch(() => props.route, route => void loadMapFromRoute(route), { immediate: true, deep: true })
-watch(() => props.offline, (offline, wasOffline) => {
-  if (connectionAlertTimer) clearTimeout(connectionAlertTimer)
-  connectionAlertTimer = undefined
-  showConnectionAlert.value = offline
-  if (offline) {
-    hideTrackingAlert()
-    connectionAlertTimer = setTimeout(() => {
-      showConnectionAlert.value = false
-      connectionAlertTimer = undefined
-      showTrackingAlertTemporarily()
-    }, ALERT_DISPLAY_DURATION_MS)
-  } else if (wasOffline) {
-    showTrackingAlertTemporarily()
-  }
-}, { immediate: true })
-watch(() => props.trackingAlert, showTrackingAlertTemporarily, { immediate: true })
 watch(
-  () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal],
+  () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal, props.compact],
   draw,
   { deep: true },
 )
@@ -477,8 +445,6 @@ onMounted(() => {
 
 onUnmounted(() => {
   resizeObserver?.disconnect()
-  if (connectionAlertTimer) clearTimeout(connectionAlertTimer)
-  if (trackingAlertTimer) clearTimeout(trackingAlertTimer)
 })
 
 defineExpose({ recenter })
@@ -498,6 +464,7 @@ defineExpose({ recenter })
 }
 
 .ros-monitor-map.dragging { cursor: grabbing; }
+.ros-monitor-map.compact { min-height: 0; }
 
 canvas {
   display: block;
@@ -521,30 +488,6 @@ canvas {
 
 .map-empty span { font-size: 14px; font-weight: 700; }
 .map-empty small { max-width: 360px; color: #8798ad; font-size: 12px; }
-
-.connection-alert,
-.tracking-alert {
-  position: absolute;
-  z-index: 3;
-  top: 14px;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 38px;
-  padding: 8px 14px;
-  border: 1px solid #fda29b;
-  border-radius: 6px;
-  color: #b42318;
-  font-size: 12px;
-  background: rgba(255, 251, 250, 0.96);
-  box-shadow: 0 5px 16px rgba(180, 35, 24, 0.12);
-  transform: translateX(-50%);
-}
-
-.tracking-alert { border-color: #fec84b; color: #b54708; background: rgba(255, 252, 235, 0.96); }
-.connection-alert strong,
-.tracking-alert strong { font-size: 13px; }
 
 .map-legend {
   position: absolute;
@@ -585,8 +528,6 @@ canvas {
 
 @media (max-width: 700px) {
   .map-legend { width: 154px; gap: 6px; padding: 10px; }
-  .connection-alert,
-  .tracking-alert { left: 12px; right: 12px; justify-content: center; transform: none; }
   .map-scale { display: none; }
 }
 </style>
