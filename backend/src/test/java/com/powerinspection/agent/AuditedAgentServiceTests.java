@@ -134,10 +134,15 @@ class AuditedAgentServiceTests {
             .filter(item -> item.type() == AgentEnums.ActionType.CREATE_WORK_ORDER_DRAFT)
             .findFirst()
             .orElseThrow();
+    AgentDtos.ActionResponse assigned =
+        agentService.assignApprover(
+            workOrder.id(),
+            new AgentDtos.AssignApproverRequest(workOrder.version(), approver.getId()),
+            dispatcher);
     AgentDtos.ActionResponse executed =
         agentService.approveAction(
-            workOrder.id(),
-            new AgentDtos.ActionDecisionRequest(workOrder.version(), "同意建单"),
+            assigned.id(),
+            new AgentDtos.ActionDecisionRequest(assigned.version(), "同意建单"),
             approver);
     assertThat(executed.status()).isEqualTo(AgentEnums.ActionStatus.SUCCEEDED);
     assertThatThrownBy(
@@ -160,6 +165,60 @@ class AuditedAgentServiceTests {
                 assertThat(item.id())
                     .isNotIn(
                         first.evidence().stream().map(AgentDtos.EvidenceResponse::id).toList()));
+  }
+
+  @Test
+  void requiresExplicitApproverAssignmentAndExcludesRequester() throws Exception {
+    AgentDtos.CaseSummary agentCase =
+        agentService.createCase(
+            new AgentDtos.CreateCaseRequest(
+                "verify approver assignment", null, "agent_test_alarm", "HIGH", null),
+            dispatcher);
+    AgentDtos.RunDetail run =
+        awaitRun(
+            agentService
+                .startRun(
+                    agentCase.id(),
+                    new AgentDtos.StartRunRequest("APPROVER_ASSIGNMENT"),
+                    dispatcher)
+                .id());
+    AgentDtos.ActionResponse action =
+        run.actions().stream()
+            .filter(item -> item.type() == AgentEnums.ActionType.CREATE_WORK_ORDER_DRAFT)
+            .findFirst()
+            .orElseThrow();
+
+    assertThat(action.requestedById()).isEqualTo(dispatcher.getId());
+    assertThat(agentService.approverCandidates(action.id(), dispatcher))
+        .extracting(AgentDtos.ApproverCandidate::id)
+        .contains(approver.getId())
+        .doesNotContain(dispatcher.getId());
+    assertThatThrownBy(
+            () ->
+                agentService.approveAction(
+                    action.id(),
+                    new AgentDtos.ActionDecisionRequest(action.version(), "unassigned approval"),
+                    approver))
+        .isInstanceOf(ApiException.class)
+        .satisfies(error -> assertThat(((ApiException) error).status().value()).isEqualTo(409));
+    assertThatThrownBy(
+            () ->
+                agentService.assignApprover(
+                    action.id(),
+                    new AgentDtos.AssignApproverRequest(action.version(), dispatcher.getId()),
+                    dispatcher))
+        .isInstanceOf(ApiException.class)
+        .satisfies(error -> assertThat(((ApiException) error).status().value()).isEqualTo(400));
+
+    AgentDtos.ActionResponse assigned =
+        agentService.assignApprover(
+            action.id(),
+            new AgentDtos.AssignApproverRequest(action.version(), approver.getId()),
+            dispatcher);
+    assertThat(assigned.assignedApproverId()).isEqualTo(approver.getId());
+    assertThat(assigned.assignedApproverName()).isEqualTo(approver.getDisplayName());
+    assertThat(assigned.assignedById()).isEqualTo(dispatcher.getId());
+    assertThat(assigned.assignedAt()).isNotNull();
   }
 
   @Test
@@ -221,11 +280,16 @@ class AuditedAgentServiceTests {
                     new AgentDtos.StartRunRequest("CONCURRENT_APPROVAL"),
                     dispatcher)
                 .id());
-    AgentDtos.ActionResponse action =
+    AgentDtos.ActionResponse proposed =
         run.actions().stream()
             .filter(item -> item.type() == AgentEnums.ActionType.CREATE_WORK_ORDER_DRAFT)
             .findFirst()
             .orElseThrow();
+    AgentDtos.ActionResponse action =
+        agentService.assignApprover(
+            proposed.id(),
+            new AgentDtos.AssignApproverRequest(proposed.version(), approver.getId()),
+            dispatcher);
     CountDownLatch ready = new CountDownLatch(2);
     CountDownLatch start = new CountDownLatch(1);
     Callable<String> approval =

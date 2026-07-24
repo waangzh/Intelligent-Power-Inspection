@@ -106,6 +106,19 @@ export const useAgentStore = defineStore('agent', () => {
     return saved
   }
 
+  async function loadApproverCandidates(actionId: string) {
+    return resourcesApi.listAgentApproverCandidates(actionId)
+  }
+
+  async function assignApprover(action: AuditedAgentAction, approverId: string) {
+    const saved = await resourcesApi.assignAgentApprover(action.id, {
+      expectedVersion: action.version,
+      approverId,
+    })
+    await refreshAfterAction(saved)
+    return saved
+  }
+
   async function submitHumanInput(mode: AgentHumanInputMode, text?: string) {
     const run = activeRun.value
     const question = run?.question?.question
@@ -192,6 +205,8 @@ export const useAgentStore = defineStore('agent', () => {
     approveAction,
     rejectAction,
     retryAction,
+    loadApproverCandidates,
+    assignApprover,
     submitHumanInput,
     cancelActiveRun,
     subscribeCase,

@@ -6,6 +6,7 @@ import com.powerinspection.security.CurrentUser;
 import com.powerinspection.user.Permission;
 import com.powerinspection.user.PermissionService;
 import jakarta.validation.Valid;
+import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -33,6 +34,21 @@ public class AgentActionController {
   public ApiResponse<AgentDtos.ActionResponse> action(@PathVariable String actionId) {
     permissionService.require(currentUser.get(), Permission.AGENT_VIEW);
     return ApiResponse.ok(agentService.action(actionId));
+  }
+
+  @GetMapping("/{actionId}/approver-candidates")
+  public ApiResponse<List<AgentDtos.ApproverCandidate>> approverCandidates(
+      @PathVariable String actionId) {
+    permissionService.requireAny(currentUser.get(), Permission.AGENT_RUN, Permission.AGENT_ADMIN);
+    return ApiResponse.ok(agentService.approverCandidates(actionId, currentUser.get()));
+  }
+
+  @PostMapping("/{actionId}/approver-assignment")
+  public ApiResponse<AgentDtos.ActionResponse> assignApprover(
+      @PathVariable String actionId,
+      @Valid @RequestBody AgentDtos.AssignApproverRequest request) {
+    permissionService.requireAny(currentUser.get(), Permission.AGENT_RUN, Permission.AGENT_ADMIN);
+    return ApiResponse.ok(agentService.assignApprover(actionId, request, currentUser.get()));
   }
 
   @PostMapping("/{actionId}/approve")

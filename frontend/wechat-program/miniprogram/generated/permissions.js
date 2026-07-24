@@ -50,6 +50,7 @@ const PERMISSIONS_BY_ROLE = {
     'workorder:view',
   ],
   DISPATCHER: [
+    'agent:approve',
     'agent:run',
     'agent:view',
     'alarm:ack',
