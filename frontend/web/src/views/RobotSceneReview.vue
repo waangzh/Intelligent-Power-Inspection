@@ -45,8 +45,8 @@
           <article><span>文件大小</span><b>{{ formatSceneFileSize(selectedAsset.fileSize) }}</b><small>{{ selectedAsset.originalName }}</small></article>
         </div>
         <section class="preview-block">
-          <div class="preview-head"><div><strong>点云空间预览</strong><span>{{ selectedAsset.previewReady ? '使用降采样预览文件' : '当前由原始 PLY 提供预览，建议服务端生成降采样文件' }}</span></div><el-button type="primary" :disabled="!selectedAsset.filesReady" :loading="previewLoading" @click="loadPreview(selectedAsset)">{{ previewBlob ? '重新加载' : '加载点云预览' }}</el-button></div>
-          <PointCloudViewer :blob="previewBlob" :point-count="selectedAsset.pointCount" />
+          <div class="preview-head"><div><strong>点云空间预览</strong><span>{{ selectedAsset.previewReady ? '使用降采样预览文件' : '当前由原始 PLY 提供预览，建议服务端生成降采样文件' }}</span></div><el-button type="primary" :disabled="!selectedAsset.filesReady" :loading="previewLoading" @click="loadPreview(selectedAsset)">{{ previewData ? '重新加载' : '加载点云预览' }}</el-button></div>
+          <PointCloudViewer :data="previewData" :point-count="selectedAsset.pointCount" />
         </section>
         <el-descriptions :column="2" border size="small" class="details">
           <el-descriptions-item label="重建 session">{{ selectedAsset.sourceReconstructSessionId }}</el-descriptions-item><el-descriptions-item label="重建 profile">{{ selectedAsset.reconstructProfile || '-' }}</el-descriptions-item>
@@ -72,19 +72,20 @@ import { useRobotStore } from '@/stores/robot'
 import { useSiteStore } from '@/stores/site'
 import type { SceneAsset, SceneAssetStatus } from '@/types/sceneAsset'
 import { formatSceneFileSize, shortSceneHash } from '@/utils/sceneAsset'
+import { loadScenePointCloud, type PointCloudData } from '@/utils/pointCloud'
 
 const statusOptions = [{ label: '待审核', value: 'PENDING_REVIEW' }, { label: '已通过', value: 'AVAILABLE' }, { label: '已驳回', value: 'REJECTED' }]
 const siteStore = useSiteStore(); const robotStore = useRobotStore(); const { can } = usePermission()
 const assets = ref<SceneAsset[]>([]); const statusFilter = ref<SceneAssetStatus>('PENDING_REVIEW'); const siteFilter = ref('')
 const loading = ref(false); const loadError = ref(''); const reviewingId = ref('')
-const detailVisible = ref(false); const selectedAsset = ref<SceneAsset>(); const previewBlob = ref<Blob | null>(null); const previewLoading = ref(false)
-let unsubscribe: (() => void) | undefined
+const detailVisible = ref(false); const selectedAsset = ref<SceneAsset>(); const previewData = ref<PointCloudData | null>(null); const previewLoading = ref(false)
+let previewLoadVersion = 0; let unsubscribe: (() => void) | undefined
 const compactPoints = computed(() => new Intl.NumberFormat('zh-CN', { notation: 'compact' }).format(assets.value.reduce((sum, item) => sum + item.pointCount, 0)))
 
 async function refresh() { loading.value = true; loadError.value = ''; try { assets.value = await resourcesApi.listSceneAssets({ source: 'ROBOT', status: statusFilter.value, siteId: siteFilter.value || undefined, assetKind: 'POINT_CLOUD' }) } catch (error) { assets.value = []; loadError.value = message(error, '三维资产加载失败') } finally { loading.value = false } }
-function openDetail(asset: SceneAsset) { selectedAsset.value = asset; previewBlob.value = null; detailVisible.value = true }
-async function loadPreview(asset: SceneAsset) { if (asset.fileSize > 200 * 1024 * 1024 && !asset.previewReady) { try { await ElMessageBox.confirm(`当前将加载 ${formatSceneFileSize(asset.fileSize)} 原始点云，可能占用较多内存。是否继续？`, '大文件预览确认', { type: 'warning' }) } catch { return } } previewLoading.value = true; try { previewBlob.value = await resourcesApi.getSceneAssetPreview(asset.id) } catch (error) { ElMessage.error(message(error, '点云预览加载失败')) } finally { previewLoading.value = false } }
-function clearPreview() { previewBlob.value = null; selectedAsset.value = undefined }
+function openDetail(asset: SceneAsset) { previewLoadVersion += 1; selectedAsset.value = asset; previewData.value = null; previewLoading.value = false; detailVisible.value = true }
+async function loadPreview(asset: SceneAsset) { if (asset.fileSize > 200 * 1024 * 1024 && !asset.previewReady) { try { await ElMessageBox.confirm(`当前将加载 ${formatSceneFileSize(asset.fileSize)} 原始点云，可能占用较多内存。是否继续？`, '大文件预览确认', { type: 'warning' }) } catch { return } } const version = ++previewLoadVersion; const forceReload = Boolean(previewData.value); previewLoading.value = true; try { const data = await loadScenePointCloud(asset, forceReload); if (version === previewLoadVersion && selectedAsset.value?.id === asset.id) previewData.value = data } catch (error) { if (version === previewLoadVersion) ElMessage.error(message(error, '点云预览加载失败')) } finally { if (version === previewLoadVersion) previewLoading.value = false } }
+function clearPreview() { previewLoadVersion += 1; previewData.value = null; previewLoading.value = false; selectedAsset.value = undefined }
 async function approve(asset: SceneAsset) { try { await ElMessageBox.confirm('通过后资产可用于三维展示，但不会自动关联导航地图或路线。确认通过？', '审核通过确认', { type: 'warning' }) } catch { return } await submitReview(asset, 'APPROVE', '人工审核通过') }
 async function reject(asset: SceneAsset) { try { const result = await ElMessageBox.prompt('请填写可复核的驳回原因', '驳回三维资产', { inputType: 'textarea', inputValidator: value => Boolean(value?.trim()) || '驳回原因不能为空' }); await submitReview(asset, 'REJECT', result.value.trim()) } catch { /* 用户取消 */ } }
 async function submitReview(asset: SceneAsset, action: 'APPROVE' | 'REJECT', comment: string) { reviewingId.value = asset.id; try { await resourcesApi.reviewSceneAsset(asset.id, { action, comment }); ElMessage.success(action === 'APPROVE' ? '三维资产已通过审核' : '三维资产已驳回'); detailVisible.value = false; await refresh() } catch (error) { ElMessage.error(message(error, '审核提交失败')) } finally { reviewingId.value = '' } }

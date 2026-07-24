@@ -55,8 +55,8 @@
             </div>
           </div>
           <div v-else-if="selectedScene" class="scene-viewport">
-            <div class="scene-load-bar"><div><strong>点云空间预览</strong><small>{{ selectedScene.previewReady ? '使用降采样预览文件' : '当前预览将读取原始点云文件' }}</small></div><el-button type="primary" :disabled="!selectedScene.filesReady" :loading="scenePreviewLoading" @click="loadScenePreview(selectedScene)">{{ scenePreviewBlob ? '重新加载' : '加载点云预览' }}</el-button></div>
-            <PointCloudViewer :blob="scenePreviewBlob" :point-count="selectedScene.pointCount" />
+            <div class="scene-load-bar"><div><strong>点云空间预览</strong><small>{{ selectedScene.previewReady ? '使用降采样预览文件' : '当前预览将读取原始点云文件' }}</small></div><el-button type="primary" :disabled="!selectedScene.filesReady" :loading="scenePreviewLoading" @click="loadScenePreview(selectedScene)">{{ scenePreviewData ? '重新加载' : '加载点云预览' }}</el-button></div>
+            <PointCloudViewer :data="scenePreviewData" :point-count="selectedScene.pointCount" />
           </div>
         </template>
         <el-empty v-else description="请从左侧选择待审核资产" />
@@ -124,6 +124,7 @@ import { fetchMapAssetFiles } from '@/utils/mapAsset'
 import { shortMapHash } from '@/utils/mapAssetReview'
 import { createDefaultMapState, parsePgm, parseYaml, rebuildMapBitmap } from '@/utils/rosMap'
 import { formatSceneFileSize, shortSceneHash } from '@/utils/sceneAsset'
+import { loadScenePointCloud, type PointCloudData } from '@/utils/pointCloud'
 
 type ReviewStatus = 'PENDING_REVIEW' | 'AVAILABLE' | 'REJECTED'
 type AssetTypeFilter = 'all' | 'map' | 'scene'
@@ -137,10 +138,10 @@ const siteStore = useSiteStore(); const robotStore = useRobotStore(); const auth
 const mapAssets = ref<MapAsset[]>([]); const sceneAssets = ref<SceneAsset[]>([])
 const typeFilter = ref<AssetTypeFilter>(route.query.type === 'scene' ? 'scene' : 'all'); const statusFilter = ref<ReviewStatus>('PENDING_REVIEW'); const siteFilter = ref(''); const robotFilter = ref(''); const selectedKey = ref(''); const currentPage = ref(1); const pageSize = 10
 const loading = ref(false); const loadError = ref(''); const reviewingId = ref(''); const reviewChoice = ref<'APPROVE' | 'REJECT'>('APPROVE'); const reviewDraft = ref('')
-const previewCanvasRef = ref<HTMLCanvasElement | null>(null); const mapPreviewLoading = ref(false); const mapPreviewReady = ref(false); const mapPreviewError = ref(''); const yamlText = ref(''); const yamlVisible = ref(false); const scenePreviewBlob = ref<Blob | null>(null); const scenePreviewLoading = ref(false)
+const previewCanvasRef = ref<HTMLCanvasElement | null>(null); const mapPreviewLoading = ref(false); const mapPreviewReady = ref(false); const mapPreviewError = ref(''); const yamlText = ref(''); const yamlVisible = ref(false); const scenePreviewData = ref<PointCloudData | null>(null); const scenePreviewLoading = ref(false)
 const mapCanvasWrapRef = ref<HTMLElement | null>(null); const occupancyLayerVisible = ref(true); const boundaryLayerVisible = ref(true); const gridLayerVisible = ref(true); const isMapFullscreen = ref(false)
 const minimumMapZoom = 25; const maximumMapZoom = 200; const mapZoomStep = 25; const mapZoomOptions = [25, 50, 75, 100, 125, 150, 175, 200]; const mapZoom = ref(100)
-let mapLoadVersion = 0; let lastMapWheelAt = 0; let unsubscribeMaps: (() => void) | undefined; let unsubscribeScenes: (() => void) | undefined
+let mapLoadVersion = 0; let sceneLoadVersion = 0; let lastMapWheelAt = 0; let unsubscribeMaps: (() => void) | undefined; let unsubscribeScenes: (() => void) | undefined
 
 const allItems = computed<ReviewItem[]>(() => [...mapAssets.value.map(asset => ({ key: `map:${asset.id}`, kind: 'map' as const, asset })), ...sceneAssets.value.map(asset => ({ key: `scene:${asset.id}`, kind: 'scene' as const, asset }))].sort((a, b) => new Date(b.asset.createdAt).getTime() - new Date(a.asset.createdAt).getTime()))
 const filteredItems = computed(() => allItems.value.filter(item => item.asset.status === statusFilter.value && (typeFilter.value === 'all' || item.kind === typeFilter.value) && (!robotFilter.value || item.asset.sourceRobotId === robotFilter.value)))
@@ -198,7 +199,7 @@ function selectItem(item?: ReviewItem) {
   clearPreviews(); resetReviewDraft()
   if (item.kind === 'map') void nextTick(() => loadMapPreview(item.asset))
 }
-function clearPreviews() { mapLoadVersion += 1; mapPreviewReady.value = false; mapPreviewError.value = ''; yamlText.value = ''; yamlVisible.value = false; scenePreviewBlob.value = null; mapZoom.value = 100 }
+function clearPreviews() { mapLoadVersion += 1; sceneLoadVersion += 1; mapPreviewReady.value = false; mapPreviewError.value = ''; yamlText.value = ''; yamlVisible.value = false; scenePreviewData.value = null; scenePreviewLoading.value = false; mapZoom.value = 100 }
 
 function fitMapToWindow() { mapZoom.value = 100 }
 function adjustMapZoom(delta: number) { mapZoom.value = Math.min(maximumMapZoom, Math.max(minimumMapZoom, mapZoom.value + delta)) }
@@ -238,10 +239,15 @@ async function loadScenePreview(asset: SceneAsset) {
   if (asset.fileSize > 200 * 1024 * 1024 && !asset.previewReady) {
     try { await ElMessageBox.confirm(`当前将加载 ${formatSceneFileSize(asset.fileSize)} 原始点云，可能占用较多内存。是否继续？`, '大文件预览确认', { type: 'warning' }) } catch { return }
   }
+  const version = ++sceneLoadVersion
+  const forceReload = Boolean(scenePreviewData.value)
   scenePreviewLoading.value = true
-  try { scenePreviewBlob.value = await resourcesApi.getSceneAssetPreview(asset.id) }
-  catch (error) { ElMessage.error(message(error, '点云预览加载失败')) }
-  finally { scenePreviewLoading.value = false }
+  try {
+    const data = await loadScenePointCloud(asset, forceReload)
+    if (version === sceneLoadVersion && selectedScene.value?.id === asset.id) scenePreviewData.value = data
+  }
+  catch (error) { if (version === sceneLoadVersion) ElMessage.error(message(error, '点云预览加载失败')) }
+  finally { if (version === sceneLoadVersion) scenePreviewLoading.value = false }
 }
 
 async function submitSelectedReview() {
