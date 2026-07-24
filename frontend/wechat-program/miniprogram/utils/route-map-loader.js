@@ -95,32 +95,40 @@ async function loadMapFromSnapshot(route) {
   }
 }
 
-/** 与 Web 路线规划一致：优先 draft，再 revision，补全 mapId / executorJson */
+function fillMissingRouteMapFields(route, candidate) {
+  if (!candidate) return route
+  const resolved = { ...route }
+  const candidateMapId = candidate.mapAssetId || candidate.mapId
+  if (!resolveRouteMapId(resolved) && candidateMapId) resolved.mapId = candidateMapId
+  if (!executorDoc(resolved) && candidate.executorJson) resolved.executorJson = candidate.executorJson
+  return resolved
+}
+
+/** 监控使用接口返回的运行版本；字段缺失时依次用已发布修订、草稿补全。 */
 async function resolveRouteForMap(route) {
   if (!route?.id) return route
   let resolved = { ...route }
 
+  if (resolveRouteMapId(resolved) && executorDoc(resolved)) return resolved
+
   try {
-    const { openapiClient } = require('../generated/api-client')
-    const draft = await openapiClient.routes.getDraft(resolved.id)
-    if (draft?.mapAssetId) resolved.mapId = draft.mapAssetId
-    if (draft?.executorJson) resolved.executorJson = draft.executorJson
+    const api = require('../services/index')
+    const revisions = await api.listRouteRevisions(resolved.id)
+    const published = revisions.find((item) => item.status === 'PUBLISHED')
+      || revisions.find((item) => !item.status)
+    resolved = fillMissingRouteMapFields(resolved, published)
   } catch {
     // optional
   }
 
-  if (!resolveRouteMapId(resolved) || !executorDoc(resolved)) {
-    try {
-      const api = require('../services/index')
-      const revisions = await api.listRouteRevisions(resolved.id)
-      const published = revisions.find((item) => item.status === 'PUBLISHED') || revisions[0]
-      if (published?.mapAssetId) resolved.mapId = published.mapAssetId
-      if (published?.executorJson && !executorDoc(resolved)) {
-        resolved.executorJson = published.executorJson
-      }
-    } catch {
-      // optional
-    }
+  if (resolveRouteMapId(resolved) && executorDoc(resolved)) return resolved
+
+  try {
+    const { openapiClient } = require('../generated/api-client')
+    const draft = await openapiClient.routes.getDraft(resolved.id)
+    resolved = fillMissingRouteMapFields(resolved, draft)
+  } catch {
+    // optional
   }
 
   return resolved
@@ -187,5 +195,6 @@ module.exports = {
   loadMapAssetById,
   loadMapFromSnapshot,
   resolveRouteForMap,
+  fillMissingRouteMapFields,
   mergeMapMetaWithExecutorDoc,
 }

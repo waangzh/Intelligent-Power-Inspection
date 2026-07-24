@@ -1,7 +1,19 @@
 /**
  * 集成探测：验证远程后端是否具备 ROS 地图所需数据（需网络）
  */
-const BASE = 'http://112.124.49.152:8080/api/v1'
+const BASE = String(process.env.PI_ROS_MAP_TEST_BASE_URL || '').replace(/\/$/, '')
+const USERNAME = process.env.PI_ROS_MAP_TEST_USERNAME || ''
+const PASSWORD = process.env.PI_ROS_MAP_TEST_PASSWORD || ''
+
+if (!BASE || !USERNAME || !PASSWORD) {
+  console.log('[SKIP] 请设置 PI_ROS_MAP_TEST_BASE_URL、PI_ROS_MAP_TEST_USERNAME 和 PI_ROS_MAP_TEST_PASSWORD 后再执行集成探测')
+  process.exit(0)
+}
+
+if (!/^https?:\/\//i.test(BASE)) {
+  console.error('PI_ROS_MAP_TEST_BASE_URL 必须是 http(s) URL，且包含 /api/v1')
+  process.exit(1)
+}
 
 async function req(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, options)
@@ -33,7 +45,7 @@ async function main() {
   const login = await req('/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username: 'admin', password: 'Admin@123' }),
+    body: JSON.stringify({ username: USERNAME, password: PASSWORD }),
   })
   bump(report('登录 API', login.status === 200, `status=${login.status}`))
 
