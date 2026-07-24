@@ -49,15 +49,18 @@ public class SceneAssetService {
   private final RobotSceneUploadRepository uploadRepository;
   private final ObjectMapper objectMapper;
   private final SimpMessagingTemplate messagingTemplate;
+  private final PlyPreviewGenerator previewGenerator;
   private final long maxModelBytes;
   private final long maxMetadataBytes;
   private final Duration processingTimeout;
   private final Duration stagingTimeout;
   private final ConcurrentMap<String, Object> uploadLocks = new ConcurrentHashMap<>();
   private final ConcurrentMap<String, Object> reviewLocks = new ConcurrentHashMap<>();
+  private final ConcurrentMap<String, Object> previewLocks = new ConcurrentHashMap<>();
 
   public SceneAssetService(SceneAssetRepository assetRepository, RobotSceneUploadRepository uploadRepository,
       ObjectMapper objectMapper, SimpMessagingTemplate messagingTemplate,
+      PlyPreviewGenerator previewGenerator,
       @Value("${app.scene-assets.max-model-bytes:1073741824}") long maxModelBytes,
       @Value("${app.scene-assets.max-metadata-bytes:1048576}") long maxMetadataBytes,
       @Value("${app.scene-assets.processing-timeout-seconds:1800}") long processingTimeoutSeconds,
@@ -66,6 +69,7 @@ public class SceneAssetService {
     this.uploadRepository = uploadRepository;
     this.objectMapper = objectMapper;
     this.messagingTemplate = messagingTemplate;
+    this.previewGenerator = previewGenerator;
     this.maxModelBytes = Math.max(1, maxModelBytes);
     this.maxMetadataBytes = Math.max(1, maxMetadataBytes);
     this.processingTimeout = Duration.ofSeconds(Math.max(1, processingTimeoutSeconds));
@@ -191,7 +195,32 @@ public class SceneAssetService {
   public Path previewPath(String id) {
     SceneAssetEntity asset = requireReadableAsset(id);
     Path preview = assetDirectory(id).resolve(PREVIEW_FILE).normalize();
-    return Files.isRegularFile(preview) ? regularFile(preview) : modelPath(asset.id);
+    if (Files.isRegularFile(preview) && asset.previewSha256 != null) return regularFile(preview);
+    Object lock = previewLocks.computeIfAbsent(id, ignored -> new Object());
+    try {
+      synchronized (lock) {
+        asset = requireReadableAsset(id);
+        if (!Files.isRegularFile(preview) || asset.previewSha256 == null) {
+          try {
+            PlyPreviewGenerator.Preview generated = previewGenerator.generate(
+              regularFile(assetDirectory(id).resolve(MODEL_FILE)), preview);
+            asset.previewStorageKey = "scene-assets/" + id + "/" + PREVIEW_FILE;
+            asset.previewSha256 = generated.sha256();
+            asset.previewFileSize = generated.fileSize();
+            asset.previewPointCount = generated.pointCount();
+            asset.updatedAt = Instant.now().toString();
+            assetRepository.saveAndFlush(asset);
+          } catch (IllegalArgumentException ex) {
+            throw ApiException.conflict("点云预览生成失败：" + ex.getMessage());
+          } catch (IOException ex) {
+            throw ApiException.serviceUnavailable("点云预览正在生成，请稍后重试");
+          }
+        }
+        return regularFile(preview);
+      }
+    } finally {
+      previewLocks.remove(id, lock);
+    }
   }
 
   public Path metadataPath(String id) {
@@ -291,6 +320,12 @@ public class SceneAssetService {
       }
       if (!copiedSha.equals(prepared.modelSha256())) throw ApiException.conflict("上传文件在处理过程中发生变化");
       Files.write(staging.resolve(METADATA_FILE), prepared.metadataBytes());
+      PlyPreviewGenerator.Preview preview;
+      try {
+        preview = previewGenerator.generate(staging.resolve(MODEL_FILE), staging.resolve(PREVIEW_FILE));
+      } catch (IllegalArgumentException ex) {
+        throw ApiException.badRequest("PLY 预览生成失败：" + ex.getMessage());
+      }
       publishDirectory(staging, target);
       published = true;
 
@@ -321,6 +356,10 @@ public class SceneAssetService {
       asset.createdAt = now;
       asset.updatedAt = now;
       asset.storageKey = "scene-assets/" + id + "/" + MODEL_FILE;
+      asset.previewStorageKey = "scene-assets/" + id + "/" + PREVIEW_FILE;
+      asset.previewSha256 = preview.sha256();
+      asset.previewFileSize = preview.fileSize();
+      asset.previewPointCount = preview.pointCount();
       asset.filesReady = true;
       asset.sceneFrame = prepared.sceneFrame();
       asset.referenceFrame = prepared.referenceFrame();
@@ -387,7 +426,11 @@ public class SceneAssetService {
     view.put("reviewedAt", asset.reviewedAt);
     view.put("reviewComment", asset.reviewComment);
     view.put("filesReady", filesReady);
-    view.put("previewReady", filesReady && Files.isRegularFile(assetDirectory(asset.id).resolve(PREVIEW_FILE)));
+    boolean previewReady = filesReady && Files.isRegularFile(assetDirectory(asset.id).resolve(PREVIEW_FILE));
+    view.put("previewReady", previewReady);
+    view.put("previewSha256", asset.previewSha256);
+    view.put("previewFileSize", asset.previewFileSize);
+    view.put("previewPointCount", asset.previewPointCount);
     view.put("sceneFrame", asset.sceneFrame);
     view.put("referenceFrame", asset.referenceFrame);
     view.put("sceneToReferenceTransform", parseJson(asset.sceneToReferenceTransform));
@@ -412,6 +455,12 @@ public class SceneAssetService {
     try (InputStream modelInput = Files.newInputStream(model); InputStream metadataInput = Files.newInputStream(metadata)) {
       if (!asset.modelSha256.equals(digest(modelInput)) || !asset.metadataSha256.equals(digest(metadataInput))) {
         throw ApiException.conflict("三维场景文件校验失败，不能通过审核");
+      }
+      if (asset.previewSha256 != null) {
+        Path preview = regularFile(assetDirectory(asset.id).resolve(PREVIEW_FILE));
+        try (InputStream previewInput = Files.newInputStream(preview)) {
+          if (!asset.previewSha256.equals(digest(previewInput))) throw ApiException.conflict("点云预览文件校验失败");
+        }
       }
     } catch (IOException ex) {
       throw ApiException.conflict("三维场景文件缺失，不能通过审核");

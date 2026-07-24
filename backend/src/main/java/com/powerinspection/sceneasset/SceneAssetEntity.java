@@ -38,6 +38,9 @@ public class SceneAssetEntity {
   @Column(name = "review_comment", length = 1000) String reviewComment;
   @Column(name = "storage_key", length = 500) String storageKey;
   @Column(name = "preview_storage_key", length = 500) String previewStorageKey;
+  @Column(name = "preview_sha256", length = 64) String previewSha256;
+  @Column(name = "preview_file_size") Long previewFileSize;
+  @Column(name = "preview_point_count") Long previewPointCount;
   @Column(name = "files_ready", nullable = false) boolean filesReady;
   @Column(name = "scene_frame", length = 100) String sceneFrame;
   @Column(name = "reference_frame", length = 100) String referenceFrame;

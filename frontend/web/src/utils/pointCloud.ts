@@ -89,7 +89,7 @@ async function parsePointCloud(cacheKey: string, blob: Blob): Promise<PointCloud
 }
 
 export function scenePointCloudCacheKey(asset: SceneAsset): string {
-  return `${asset.id}:${asset.modelSha256}:${asset.previewReady ? 'preview' : 'original'}`
+  return `${asset.id}:${asset.previewSha256 ?? asset.modelSha256}:preview`
 }
 
 export function invalidatePointCloud(cacheKey: string) {

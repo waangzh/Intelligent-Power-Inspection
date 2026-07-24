@@ -33,6 +33,9 @@ export interface SceneAsset {
   reviewComment?: string | null
   filesReady: boolean
   previewReady: boolean
+  previewSha256?: string | null
+  previewFileSize?: number | null
+  previewPointCount?: number | null
   sceneFrame?: string | null
   referenceFrame?: string | null
   sceneToReferenceTransform?: number[] | null
