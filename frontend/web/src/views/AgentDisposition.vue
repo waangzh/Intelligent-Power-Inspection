@@ -339,15 +339,35 @@
                 </div>
               </div>
 
-              <div v-if="canAssignSelected" class="approver-assignment">
-                <div class="block-heading"><h3>指定审批人</h3><span>已选 {{ selectedActions.length }} 项</span></div>
-                <div class="assignment-controls">
-                  <el-select v-model="selectedApproverId" filterable placeholder="选择其他审批人" :loading="approverLoading" :disabled="assignmentBusy">
-                    <el-option v-for="candidate in approverCandidates" :key="candidate.id" :label="`${candidate.displayName} · ${ROLE_LABELS[candidate.role]}`" :value="candidate.id" />
-                  </el-select>
-                  <el-button type="primary" :loading="assignmentBusy" :disabled="!selectedApproverId" @click="assignSelectedApprover">
-                    <el-icon><UserFilled /></el-icon>指定
+              <div v-if="approverPanelVisible" class="approver-assignment">
+                <div class="approver-summary">
+                  <span class="approver-summary-icon"><el-icon><UserFilled /></el-icon></span>
+                  <span class="approver-summary-copy"><small>当前审批人</small><strong>{{ currentApproverLabel }}</strong></span>
+                  <el-button v-if="allSelectedAssigned && canAssignSelected && !showApproverEditor" text @click="openApproverEditor">
+                    <el-icon><Refresh /></el-icon>更换审批人
                   </el-button>
+                </div>
+                <div v-if="showApproverEditor" class="assignment-editor">
+                  <div class="block-heading"><h3>{{ allSelectedAssigned ? '更换审批人' : '指定审批人' }}</h3><span>已选 {{ selectedActions.length }} 项</span></div>
+                  <div class="assignment-controls">
+                    <el-select v-model="selectedApproverId" filterable placeholder="选择其他审批人" :loading="approverLoading" :disabled="assignmentBusy">
+                      <el-option
+                        v-for="candidate in approverCandidates"
+                        :key="candidate.id"
+                        :label="candidateOptionLabel(candidate)"
+                        :value="candidate.id"
+                        :disabled="candidate.id === currentAssignedApproverId"
+                      />
+                    </el-select>
+                    <el-tooltip :disabled="!selectedApproverUnchanged" content="已是当前审批人" placement="top">
+                      <span class="assignment-submit-wrap">
+                        <el-button type="primary" :loading="assignmentBusy" :disabled="!selectedApproverId || selectedApproverUnchanged" @click="assignSelectedApprover">
+                          <el-icon><UserFilled /></el-icon>{{ allSelectedAssigned ? '确认更换' : '指定' }}
+                        </el-button>
+                      </span>
+                    </el-tooltip>
+                    <el-button v-if="allSelectedAssigned" :disabled="assignmentBusy" @click="closeApproverEditor">取消</el-button>
+                  </div>
                 </div>
               </div>
 
@@ -480,6 +500,7 @@ const approverLoading = ref(false)
 const approverCandidates = ref<AgentApproverCandidate[]>([])
 const selectedApproverId = ref('')
 const selectedActionIds = ref<string[]>([])
+const showApproverEditor = ref(false)
 let approverLoadSequence = 0
 
 const caseFilterChips = [
@@ -514,6 +535,22 @@ const reviewedActions = computed(() => policyActions.value.filter((item) => Bool
 const executionActions = computed(() => policyActions.value.filter((item) => !['PROPOSED', 'APPROVED', 'REJECTED'].includes(item.status)))
 const selectedActions = computed(() => pendingActions.value.filter((item) => selectedActionIds.value.includes(item.id)))
 const canAssignSelected = computed(() => Boolean(selectedActions.value.length) && selectedActions.value.every(canAssignAction))
+const allSelectedAssigned = computed(() => Boolean(selectedActions.value.length) && selectedActions.value.every((action) => Boolean(action.assignedApproverId)))
+const currentAssignedApproverId = computed(() => {
+  const ids = [...new Set(selectedActions.value.map((action) => action.assignedApproverId).filter(Boolean))]
+  return ids.length === 1 ? ids[0] || '' : ''
+})
+const currentApproverLabel = computed(() => {
+  if (!allSelectedAssigned.value) return '尚未指定'
+  if (!currentAssignedApproverId.value) return '所选动作审批人不一致'
+  if (currentAssignedApproverId.value === authStore.user?.id) {
+    return authStore.user.role === 'ADMIN' ? '管理员本人' : '当前用户本人'
+  }
+  const action = selectedActions.value.find((item) => item.assignedApproverId === currentAssignedApproverId.value)
+  return action?.assignedApproverName || currentAssignedApproverId.value
+})
+const approverPanelVisible = computed(() => Boolean(selectedActions.value.length) && (allSelectedAssigned.value || canAssignSelected.value))
+const selectedApproverUnchanged = computed(() => Boolean(selectedApproverId.value) && selectedApproverId.value === currentAssignedApproverId.value)
 const canDecideSelected = computed(() => Boolean(selectedActions.value.length)
   && can('agent:approve')
   && selectedActions.value.every(isAssignedToCurrentUser))
@@ -577,12 +614,18 @@ watch(pendingActions, (actions) => {
   selectedActionIds.value = retained.length ? retained : [...availableIds]
 }, { immediate: true })
 
-watch(() => selectedActions.value.map((item) => `${item.id}:${item.version}`).join(','), async () => {
+const selectedActionVersionKey = computed(() => selectedActions.value.map((item) => `${item.id}:${item.version}`).join(','))
+
+watch(selectedActionVersionKey, () => {
+  showApproverEditor.value = Boolean(selectedActions.value.length && canAssignSelected.value && !allSelectedAssigned.value)
+}, { immediate: true })
+
+watch([selectedActionVersionKey, showApproverEditor], async () => {
   const sequence = ++approverLoadSequence
   approverCandidates.value = []
   selectedApproverId.value = ''
   const action = selectedActions.value[0]
-  if (!action || !canAssignSelected.value) return
+  if (!action || !canAssignSelected.value || !showApproverEditor.value) return
   approverLoading.value = true
   try {
     const candidates = await agentStore.loadApproverCandidates(action.id)
@@ -643,8 +686,15 @@ function canInteractWithAction(action: AuditedAgentAction) {
 }
 function approvalStateLabel(action: AuditedAgentAction) {
   if (!action.assignedApproverId) return '待指定审批人'
+  if (action.assignedApproverId === authStore.user?.id) return '待你审批'
   return `待 ${action.assignedApproverName || action.assignedApproverId} 审批`
 }
+function candidateOptionLabel(candidate: AgentApproverCandidate) {
+  const current = candidate.id === currentAssignedApproverId.value ? ' · 当前' : ''
+  return `${candidate.displayName} · ${ROLE_LABELS[candidate.role]}${current}`
+}
+function openApproverEditor() { showApproverEditor.value = true }
+function closeApproverEditor() { showApproverEditor.value = false }
 async function decideSelected(mode: 'approve' | 'reject') {
   if (!canDecideSelected.value) { ElMessage.warning(decisionDisabledReason.value); return }
   const actions = [...selectedActions.value]
@@ -667,6 +717,10 @@ async function decideSelected(mode: 'approve' | 'reject') {
 }
 async function assignSelectedApprover() {
   if (!selectedApproverId.value || !canAssignSelected.value) return
+  if (selectedApproverUnchanged.value) {
+    ElMessage.info('该用户已是当前审批人')
+    return
+  }
   const actions = [...selectedActions.value]
   const approverId = selectedApproverId.value
   const candidate = approverCandidates.value.find((item) => item.id === approverId)
@@ -677,6 +731,7 @@ async function assignSelectedApprover() {
       await agentStore.assignApprover(action, approverId)
       completed += 1
     }
+    showApproverEditor.value = false
     ElMessage.success(`已将 ${completed} 项动作指定给 ${candidate?.displayName || '审批人'}`)
   } catch (error) {
     ElMessage.error(`${completed ? `已指派 ${completed} 项，` : ''}${error instanceof Error ? error.message : '指定审批人失败'}`)
@@ -1316,14 +1371,41 @@ function scrollToEvidence(evidenceId: string) {
   padding: 10px;
 }
 
+.approver-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+}
+
+.approver-summary-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 5px;
+  background: #edf4fb;
+  color: #35658f;
+}
+
+.approver-summary-copy { min-width: 0; }
+.approver-summary-copy small,
+.approver-summary-copy strong { display: block; }
+.approver-summary-copy small { color: #8a755f; font-size: 11px; }
+.approver-summary-copy strong { margin-top: 3px; color: #563819; font-size: 13px; }
+.approver-summary :deep(.el-button) { margin: 0; }
+.assignment-editor { margin-top: 10px; border-top: 1px solid #f1dfc5; padding-top: 9px; }
+
 .assignment-controls {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
   margin-top: 8px;
 }
 
 .assignment-controls :deep(.el-select) { width: 100%; }
+.assignment-submit-wrap { display: inline-flex; }
+.assignment-submit-wrap :deep(.el-button) { width: 100%; }
 .decision-hint { margin: 7px 0 0; color: #a45100; font-size: 12px; line-height: 1.5; }
 
 .decision-box { margin-top: 8px; }
