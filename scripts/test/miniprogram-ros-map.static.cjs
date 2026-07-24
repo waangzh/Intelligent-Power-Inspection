@@ -48,7 +48,8 @@ bump(report('组件使用 resolvedRoute 绘制', componentJs.includes('_resolved
 bump(report('组件支持滚轮缩放', read('components/ros-slam-map/index.wxml').includes('catchwheel="onWheel"')))
 
 const routeLoader = read('utils/route-map-loader.js')
-bump(report('路线加载优先 draft', routeLoader.includes('getDraft')))
+bump(report('完整运行路线不会被草稿覆盖', routeLoader.includes('if (resolveRouteMapId(resolved) && executorDoc(resolved)) return resolved')))
+bump(report('路线缺失字段优先从已发布修订补全', routeLoader.indexOf("status === 'PUBLISHED'") < routeLoader.indexOf('getDraft')))
 bump(report('地图 meta 合并 executorJson.map', routeLoader.includes('mergeMapMetaWithExecutorDoc')))
 
 bump(report('ros-map-display.js 存在', fs.existsSync(path.join(mini, 'utils/ros-map-display.js'))))
