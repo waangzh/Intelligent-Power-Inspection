@@ -7,7 +7,7 @@
     </div>
     <div ref="hostRef" v-loading="loading" class="viewer-stage">
       <div v-if="error" class="viewer-message error">{{ error }}</div>
-      <div v-else-if="!blob && !loading" class="viewer-message">点击“加载点云预览”后在此渲染</div>
+      <div v-else-if="!data && !loading" class="viewer-message">点击“加载点云预览”后在此渲染</div>
       <div class="axis-hint"><i class="x" />X <i class="y" />Y <i class="z" />Z</div>
     </div>
     <footer><span>左键旋转</span><span>右键平移</span><span>滚轮缩放</span><span>Z-UP · METER</span></footer>
@@ -18,10 +18,10 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
+import type { PointCloudData } from '@/utils/pointCloud'
 
 const props = defineProps<{
-  blob?: Blob | null
+  data?: PointCloudData | null
   pointCount?: number
   robotPose?: { x: number; y: number; yaw: number } | null
   sceneToReferenceTransform?: number[] | null
@@ -31,7 +31,10 @@ const loading = ref(false)
 const error = ref('')
 const pointSize = ref(0.018)
 const points = shallowRef<THREE.Points | null>(null)
-const pointLabel = computed(() => props.pointCount == null ? '等待加载' : `${new Intl.NumberFormat('zh-CN').format(props.pointCount)} points`)
+const pointLabel = computed(() => {
+  const count = props.data?.pointCount ?? props.pointCount
+  return count == null ? '等待加载' : `${new Intl.NumberFormat('zh-CN').format(count)} points`
+})
 
 let scene: THREE.Scene | null = null
 let camera: THREE.PerspectiveCamera | null = null
@@ -67,20 +70,33 @@ function initialize() {
   renderLoop()
 }
 
-async function loadCloud(blob?: Blob | null) {
+function createGeometry(data: PointCloudData) {
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(data.position, 3))
+  if (data.color) geometry.setAttribute('color', new THREE.BufferAttribute(data.color, 3))
+  geometry.boundingBox = new THREE.Box3(
+    new THREE.Vector3(...data.boundingBox.min),
+    new THREE.Vector3(...data.boundingBox.max),
+  )
+  geometry.boundingSphere = new THREE.Sphere(
+    new THREE.Vector3(...data.boundingSphere.center),
+    data.boundingSphere.radius,
+  )
+  return geometry
+}
+
+async function loadCloud(data?: PointCloudData | null) {
   const version = ++loadVersion
   disposePoints()
   error.value = ''
-  if (!blob) return
+  if (!data) return
   loading.value = true
   try {
     await nextTick()
-    const buffer = await blob.arrayBuffer()
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
     if (version !== loadVersion) return
-    const geometry = new PLYLoader().parse(buffer)
-    geometry.computeBoundingBox()
-    const colors = geometry.hasAttribute('color')
+    const geometry = createGeometry(data)
+    const colors = Boolean(data.color)
     const material = new THREE.PointsMaterial({
       size: pointSize.value,
       sizeAttenuation: true,
@@ -99,19 +115,18 @@ async function loadCloud(blob?: Blob | null) {
 }
 
 function fitCamera() {
-  if (!points.value || !camera || !controls) return
-  const box = new THREE.Box3().setFromObject(points.value)
-  if (box.isEmpty()) {
+  const data = props.data
+  if (!points.value || !camera || !controls || !data) return
+  const radius = Math.max(data.boundingSphere.radius, 0.1)
+  if (!Number.isFinite(radius)) {
     camera.position.set(3, -3, 2)
     controls.target.set(0, 0, 0)
     controls.update()
     return
   }
-  const center = box.getCenter(new THREE.Vector3())
+  const center = new THREE.Vector3(...data.boundingSphere.center)
   cloudCenter.copy(center)
-  points.value.geometry.translate(-center.x, -center.y, -center.z)
-  points.value.geometry.computeBoundingSphere()
-  const radius = Math.max(points.value.geometry.boundingSphere?.radius ?? 1, 0.1)
+  points.value.position.set(-center.x, -center.y, -center.z)
   markerScale = Math.max(radius / 45, 0.08)
   camera.near = Math.max(radius / 1000, 0.001)
   camera.far = Math.max(radius * 100, 100)
@@ -196,7 +211,7 @@ function disposePoints() {
   points.value = null
 }
 
-watch(() => props.blob, value => void loadCloud(value), { immediate: true })
+watch(() => props.data, value => void loadCloud(value), { immediate: true })
 watch(pointSize, value => {
   const material = points.value?.material
   if (material && !Array.isArray(material) && material instanceof THREE.PointsMaterial) material.size = value

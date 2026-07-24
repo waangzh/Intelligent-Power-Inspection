@@ -7,6 +7,7 @@ import { useUserStore } from '@/stores/user'
 import type { AuthSession, MeResponse, ProfileForm, RegisterForm, User } from '@/types/auth'
 import type { Permission } from '@/utils/permission'
 import { loadFromStorage, saveToStorage } from '@/utils/storage'
+import { clearRegisteredPointCloudCache } from '@/utils/pointCloudCacheControl'
 
 const SESSION_KEY = 'pi_session'
 
@@ -75,6 +76,7 @@ export const useAuthStore = defineStore('auth', () => {
     features.value = undefined
     expiresAt.value = undefined
     stopRealtime()
+    clearRegisteredPointCloudCache()
     persistSession(null)
   }
 

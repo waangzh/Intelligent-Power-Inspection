@@ -67,9 +67,11 @@ public class SceneAssetController {
   @GetMapping("/{id}/preview")
   public ResponseEntity<Resource> preview(@PathVariable String id) throws IOException {
     currentUser.get();
+    Path path = sceneAssetService.previewPath(id);
     Map<String, Object> asset = sceneAssetService.get(id);
-    return file(sceneAssetService.previewPath(id), "preview-" + asset.get("originalName"),
-      String.valueOf(asset.get("modelSha256")), PLY_MEDIA_TYPE, true);
+    return file(path, "preview-" + asset.get("originalName"),
+      String.valueOf(asset.get("previewSha256") == null ? asset.get("modelSha256") : asset.get("previewSha256")),
+      PLY_MEDIA_TYPE, true);
   }
 
   @GetMapping("/{id}/metadata")

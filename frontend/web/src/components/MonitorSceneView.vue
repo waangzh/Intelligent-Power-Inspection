@@ -8,8 +8,8 @@
     </div>
 
     <PointCloudViewer
-      v-if="sceneBlob"
-      :blob="sceneBlob"
+      v-if="sceneData"
+      :data="sceneData"
       :point-count="asset?.pointCount"
       :robot-pose="robotPose"
       :scene-to-reference-transform="asset?.sceneToReferenceTransform"
@@ -49,6 +49,7 @@ import { ElMessageBox } from 'element-plus'
 import PointCloudViewer from '@/components/PointCloudViewer.vue'
 import { resourcesApi } from '@/api/resources'
 import type { SceneAsset } from '@/types'
+import { loadScenePointCloud, type PointCloudData } from '@/utils/pointCloud'
 
 const props = withDefaults(defineProps<{
   active: boolean
@@ -68,7 +69,7 @@ const emit = defineEmits<{
 }>()
 
 const asset = ref<SceneAsset | null>(null)
-const sceneBlob = ref<Blob | null>(null)
+const sceneData = ref<PointCloudData | null>(null)
 const loading = ref(false)
 const loadError = ref('')
 const requiresManualLoad = ref(false)
@@ -110,7 +111,7 @@ function publishState() {
   })
 }
 
-async function loadPreview(forceOriginal = false) {
+async function loadPreview(forceOriginal = false, forceReload = false) {
   const current = asset.value
   if (!current) return
   if (!forceOriginal && !current.previewReady && current.fileSize > 200 * 1024 * 1024) {
@@ -119,8 +120,8 @@ async function loadPreview(forceOriginal = false) {
   }
   const version = requestVersion
   try {
-    sceneBlob.value = await resourcesApi.getSceneAssetPreview(current.id)
-    if (version !== requestVersion) sceneBlob.value = null
+    sceneData.value = await loadScenePointCloud(current, forceReload)
+    if (version !== requestVersion) sceneData.value = null
   } catch (error) {
     if (version === requestVersion) loadError.value = message(error, '无法读取点云预览')
   }
@@ -134,7 +135,7 @@ async function loadScene(force = false) {
   const version = ++requestVersion
   loading.value = true
   loadError.value = ''
-  sceneBlob.value = null
+  sceneData.value = null
   requiresManualLoad.value = false
   try {
     const assets = await resourcesApi.listSceneAssets({
@@ -149,7 +150,7 @@ async function loadScene(force = false) {
       .sort((a, b) => new Date(b.reconstructedAt).getTime() - new Date(a.reconstructedAt).getTime())
     asset.value = sorted.find(item => item.sourceRobotId === props.robotId) ?? sorted[0] ?? null
     publishState()
-    await loadPreview()
+    await loadPreview(false, force)
   } catch (error) {
     if (version === requestVersion) {
       asset.value = null
