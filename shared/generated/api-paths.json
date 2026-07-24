@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-07-22T10:07:13.577Z",
+  "generatedAt": "2026-07-24T17:19:22.948Z",
   "paths": [
     {
       "apiPath": "/api/v1/agent-actions/{actionId}",
@@ -10,6 +10,16 @@
       "apiPath": "/api/v1/agent-actions/{actionId}/approve",
       "relPath": "/agent-actions/{actionId}/approve",
       "name": "agentActionsActionIdApprove"
+    },
+    {
+      "apiPath": "/api/v1/agent-actions/{actionId}/approver-assignment",
+      "relPath": "/agent-actions/{actionId}/approver-assignment",
+      "name": "agentActionsActionIdApproverAssignment"
+    },
+    {
+      "apiPath": "/api/v1/agent-actions/{actionId}/approver-candidates",
+      "relPath": "/agent-actions/{actionId}/approver-candidates",
+      "name": "agentActionsActionIdApproverCandidates"
     },
     {
       "apiPath": "/api/v1/agent-actions/{actionId}/reject",

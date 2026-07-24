@@ -318,7 +318,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseVoid"
+                  "$ref": "#/components/schemas/ApiResponseRouteDeletionResult"
                 }
               }
             }
@@ -2934,6 +2934,46 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ActionDecisionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseActionResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agent-actions/{actionId}/approver-assignment": {
+      "post": {
+        "tags": [
+          "agent-action-controller"
+        ],
+        "operationId": "assignApprover",
+        "parameters": [
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignApproverRequest"
               }
             }
           },
@@ -5619,6 +5659,36 @@
         }
       }
     },
+    "/api/v1/agent-actions/{actionId}/approver-candidates": {
+      "get": {
+        "tags": [
+          "agent-action-controller"
+        ],
+        "operationId": "approverCandidates",
+        "parameters": [
+          {
+            "name": "actionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseListApproverCandidate"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sites/areas/{areaId}": {
       "delete": {
         "tags": [
@@ -5838,6 +5908,9 @@
       "LocateAnythingFinding": {
         "type": "object",
         "properties": {
+          "itemId": {
+            "type": "string"
+          },
           "type": {
             "type": "string"
           },
@@ -5883,6 +5956,15 @@
           },
           "resultImageUrl": {
             "type": "string"
+          },
+          "detections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            }
           },
           "findings": {
             "type": "array",
@@ -6570,6 +6652,22 @@
           "idempotencyKey": {
             "type": "string"
           },
+          "requestedById": {
+            "type": "string"
+          },
+          "assignedApproverId": {
+            "type": "string"
+          },
+          "assignedApproverName": {
+            "type": "string"
+          },
+          "assignedById": {
+            "type": "string"
+          },
+          "assignedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "approvedById": {
             "type": "string"
           },
@@ -6633,6 +6731,24 @@
           },
           "data": {
             "$ref": "#/components/schemas/ActionResponse"
+          }
+        }
+      },
+      "AssignApproverRequest": {
+        "required": [
+          "approverId"
+        ],
+        "type": "object",
+        "properties": {
+          "approverId": {
+            "maxLength": 64,
+            "minLength": 0,
+            "type": "string"
+          },
+          "expectedVersion": {
+            "minimum": 0,
+            "type": "integer",
+            "format": "int64"
           }
         }
       },
@@ -7467,6 +7583,7 @@
               "HUMAN_INPUT_RECEIVED",
               "LLM_ANALYZED",
               "ACTION_PROPOSED",
+              "ACTION_ASSIGNED",
               "ACTION_APPROVED",
               "ACTION_REJECTED",
               "ACTION_STARTED",
@@ -7661,6 +7778,69 @@
             "items": {
               "$ref": "#/components/schemas/RunSummary"
             }
+          }
+        }
+      },
+      "ApiResponseListApproverCandidate": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApproverCandidate"
+            }
+          }
+        }
+      },
+      "ApproverCandidate": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "ADMIN",
+              "DISPATCHER",
+              "VIEWER"
+            ]
+          }
+        }
+      },
+      "ApiResponseRouteDeletionResult": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {
+            "$ref": "#/components/schemas/RouteDeletionResult"
+          }
+        }
+      },
+      "RouteDeletionResult": {
+        "type": "object",
+        "properties": {
+          "routeId": {
+            "type": "string"
+          },
+          "archived": {
+            "type": "boolean"
           }
         }
       },

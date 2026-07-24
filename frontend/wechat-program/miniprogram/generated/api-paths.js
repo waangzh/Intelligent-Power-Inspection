@@ -1,6 +1,8 @@
 /** AUTO-GENERATED — 请勿手工编辑。运行: npm run api:generate */
 const agentActionsActionId = '/api/v1/agent-actions/{actionId}'
 const agentActionsActionIdApprove = '/api/v1/agent-actions/{actionId}/approve'
+const agentActionsActionIdApproverAssignment = '/api/v1/agent-actions/{actionId}/approver-assignment'
+const agentActionsActionIdApproverCandidates = '/api/v1/agent-actions/{actionId}/approver-candidates'
 const agentActionsActionIdReject = '/api/v1/agent-actions/{actionId}/reject'
 const agentActionsActionIdRetry = '/api/v1/agent-actions/{actionId}/retry'
 const agentCases = '/api/v1/agent-cases'
@@ -128,6 +130,8 @@ function apiRel(path) {
 module.exports = {
   agentActionsActionId,
   agentActionsActionIdApprove,
+  agentActionsActionIdApproverAssignment,
+  agentActionsActionIdApproverCandidates,
   agentActionsActionIdReject,
   agentActionsActionIdRetry,
   agentCases,
@@ -250,6 +254,8 @@ module.exports = {
   API_PATHS: {
     agentActionsActionId: '/api/v1/agent-actions/{actionId}',
     agentActionsActionIdApprove: '/api/v1/agent-actions/{actionId}/approve',
+    agentActionsActionIdApproverAssignment: '/api/v1/agent-actions/{actionId}/approver-assignment',
+    agentActionsActionIdApproverCandidates: '/api/v1/agent-actions/{actionId}/approver-candidates',
     agentActionsActionIdReject: '/api/v1/agent-actions/{actionId}/reject',
     agentActionsActionIdRetry: '/api/v1/agent-actions/{actionId}/retry',
     agentCases: '/api/v1/agent-cases',
