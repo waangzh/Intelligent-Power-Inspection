@@ -69,6 +69,15 @@ public class AgentActionEntity {
   @Column(name = "requested_by_id")
   private String requestedById;
 
+  @Column(name = "assigned_approver_id")
+  private String assignedApproverId;
+
+  @Column(name = "assigned_by_id")
+  private String assignedById;
+
+  @Column(name = "assigned_at")
+  private Instant assignedAt;
+
   @Column(name = "approved_by_id")
   private String approvedById;
 
@@ -252,6 +261,30 @@ public class AgentActionEntity {
 
   public void setRequestedById(String value) {
     requestedById = value;
+  }
+
+  public String getAssignedApproverId() {
+    return assignedApproverId;
+  }
+
+  public void setAssignedApproverId(String value) {
+    assignedApproverId = value;
+  }
+
+  public String getAssignedById() {
+    return assignedById;
+  }
+
+  public void setAssignedById(String value) {
+    assignedById = value;
+  }
+
+  public Instant getAssignedAt() {
+    return assignedAt;
+  }
+
+  public void setAssignedAt(Instant value) {
+    assignedAt = value;
   }
 
   public String getApprovedById() {

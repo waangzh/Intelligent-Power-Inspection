@@ -60,7 +60,7 @@ class AgentControllerTests {
   }
 
   @Test
-  void dispatcherCreatesSessionAndConfirmsSafeWorkOrderAction() throws Exception {
+  void dispatcherCreatesSessionAssignsApproverAndApprovesSafeWorkOrderAction() throws Exception {
     given(agentLlmGateway.analyze(any(), any()))
         .willReturn(
             new AgentLlmAnalysis(
@@ -88,11 +88,50 @@ class AgentControllerTests {
     String createActionId = firstActionId(data, "CREATE_WORK_ORDER_DRAFT");
     mockMvc
         .perform(
-            post("/api/v1/agents/actions/" + createActionId + "/confirm")
-                .header("Authorization", bearer(approverToken)))
+            get("/api/v1/agent-actions/" + createActionId + "/approver-candidates")
+                .header("Authorization", bearer(token)))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.status").value("CONFIRMED"))
-        .andExpect(jsonPath("$.data.resultRef.id").exists());
+        .andExpect(jsonPath("$.data[?(@.id == 'agent_controller_approver')]").exists())
+        .andExpect(jsonPath("$.data[?(@.id == 'agent_controller_dispatcher')]").doesNotExist());
+    String actionResponse =
+        mockMvc
+            .perform(
+                get("/api/v1/agent-actions/" + createActionId)
+                    .header("Authorization", bearer(token)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+    long version = objectMapper.readTree(actionResponse).path("data").path("version").asLong();
+    String assignedResponse =
+        mockMvc
+            .perform(
+                post("/api/v1/agent-actions/" + createActionId + "/approver-assignment")
+                    .header("Authorization", bearer(token))
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(
+                        objectMapper.writeValueAsString(
+                            Map.of(
+                                "expectedVersion", version,
+                                "approverId", "agent_controller_approver"))))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.assignedApproverId").value("agent_controller_approver"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString(StandardCharsets.UTF_8);
+    long assignedVersion =
+        objectMapper.readTree(assignedResponse).path("data").path("version").asLong();
+    mockMvc
+        .perform(
+            post("/api/v1/agent-actions/" + createActionId + "/approve")
+                .header("Authorization", bearer(approverToken))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    objectMapper.writeValueAsString(
+                        Map.of("expectedVersion", assignedVersion, "comment", "同意执行"))))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
+        .andExpect(jsonPath("$.data.result").exists());
   }
 
   @Test

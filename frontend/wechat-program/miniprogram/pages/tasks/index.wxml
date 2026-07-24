@@ -1,8 +1,17 @@
-<view class="container">
-  <page-header title="任务调度" description="巡检任务创建与执行控制" />
+<view class="container tasks-page">
+  <view class="page-intro">
+    <text class="page-description">创建巡检任务，分配机器人并跟踪执行过程</text>
+    <button wx:if="{{canCreate}}" class="create-task-button" bindtap="toggleCreate">
+      <text class="create-task-icon">＋</text>
+      <text>{{showCreate ? '收起创建' : '创建巡检任务'}}</text>
+    </button>
+  </view>
 
   <view class="card form-card" wx:if="{{showCreate}}">
-    <view class="card-title">新建巡检任务</view>
+    <view class="form-heading">
+      <text class="form-title">创建巡检任务</text>
+      <text class="form-description">选择巡检路线和执行机器人，任务创建后可开始执行。</text>
+    </view>
     <view class="form-item">
       <view class="form-label">任务名称</view>
       <input
@@ -31,74 +40,108 @@
     </view>
     <view class="form-hint warning" wx:if="{{revisionHint}}">{{revisionHint}}</view>
     <view class="form-actions">
-      <button type="primary" bindtap="submitCreate" loading="{{revisionLoading}}" disabled="{{createDisabled || revisionLoading}}">创建任务</button>
+      <button class="form-submit" type="primary" bindtap="submitCreate" loading="{{revisionLoading}}" disabled="{{createDisabled || revisionLoading}}">确认创建</button>
       <button class="btn-plain" bindtap="toggleCreate">取消</button>
     </view>
   </view>
 
-  <view class="card active-card" wx:if="{{activeTask}}">
-    <view class="card-title flex-between">
-      <text>执行中 · {{activeTask.name}}</text>
-      <task-status-tag status="{{activeTask.status}}" />
+  <view class="task-section">
+    <view class="section-heading">
+      <view class="section-title-row">
+        <text class="section-title">巡检任务</text>
+        <text class="section-count">{{tasks.length}} 项</text>
+      </view>
     </view>
-    <view class="info-row"><text class="muted">路线</text><text>{{activeRouteName}}</text></view>
-    <view class="info-row"><text class="muted">机器人</text><text>{{activeRobotName}}</text></view>
-    <progress percent="{{activeTask.progress}}" stroke-width="8" activeColor="#1768f2" />
-    <view class="voice-hint" wx:if="{{activeTask.status==='RUNNING'}}">🎙 行进中持续检测人员/安全帽/障碍物/火源；到点播报「已到达指定位置，开始检查」</view>
-    <view wx:if="{{activeRoute}}" class="map-block">
-      <view class="map-head">
-        <text class="muted map-subtitle">2D 建图 · 规划路线与机器人定位</text>
-        <view class="map-toolbar">
-          <text class="link" bindtap="recenterMap">居中</text>
-          <text wx:if="{{poseTrack.length > 1}}" class="link" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
+
+    <scroll-view class="filter-scroll" scroll-x="{{true}}" enhanced="{{true}}" show-scrollbar="{{false}}">
+      <view class="filter-tabs">
+        <view
+          wx:for="{{filters}}"
+          wx:key="key"
+          class="filter-tab {{activeFilter === item.key ? 'is-active' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onFilterTap"
+        >{{item.label}}</view>
+      </view>
+    </scroll-view>
+
+    <view class="task-list">
+      <view class="task-card task-card--{{item.tone}}" wx:for="{{filteredTasks}}" wx:key="id">
+        <view class="task-card-head">
+          <view class="task-identity">
+            <view class="task-icon">{{item.iconText}}</view>
+            <view class="task-title-block">
+              <view class="task-title-row">
+                <text class="task-name">{{item.displayName}}</text>
+                <task-status-tag status="{{item.status}}" />
+              </view>
+            </view>
+          </view>
+          <view class="detail-link" bindtap="goDetail" data-id="{{item.id}}">
+            <text>{{item.detailLabel}}</text>
+            <text class="detail-arrow">›</text>
+          </view>
+        </view>
+
+        <view class="task-info-grid">
+          <view class="task-info-item">
+            <text class="task-info-label">执行机器人</text>
+            <text class="task-info-value">{{item.robotName}}</text>
+          </view>
+          <view class="task-info-item">
+            <text class="task-info-label">巡检路线</text>
+            <text class="task-info-value">{{item.routeName}}</text>
+          </view>
+          <view class="task-info-item">
+            <text class="task-info-label">{{item.timeLabel}}</text>
+            <text class="task-info-value">{{item.timeValue}}</text>
+          </view>
+          <view class="task-info-item">
+            <text class="task-info-label">{{item.locationLabel}}</text>
+            <text class="task-info-value">{{item.currentLocation}}</text>
+          </view>
+        </view>
+
+        <view class="task-progress" wx:if="{{item.group === 'running' || item.group === 'completed'}}">
+          <view class="progress-meta">
+            <text class="progress-label">巡检进度</text>
+            <text class="progress-value">{{item.progressLabel}}</text>
+            <text class="progress-percent">{{item.progress}}%</text>
+          </view>
+          <view class="progress-track">
+            <view class="progress-fill" style="width: {{item.progress}}%;"></view>
+          </view>
+        </view>
+
+        <view class="task-card-footer" wx:if="{{(canLaunch && item.showLaunch) || item.group === 'running' || item.group === 'completed'}}">
+          <button
+            wx:if="{{canLaunch && item.showLaunch}}"
+            class="task-action-button task-action-button--{{item.group}}"
+            catchtap="launch"
+            data-id="{{item.id}}"
+          >{{item.launchLabel}}</button>
+          <button
+            wx:elif="{{item.group === 'running'}}"
+            class="task-action-button task-action-button--running"
+            catchtap="goDetail"
+            data-id="{{item.id}}"
+          >查看详情</button>
+          <button
+            wx:elif="{{item.group === 'completed'}}"
+            class="task-action-button task-action-button--completed"
+            catchtap="goDetail"
+            data-id="{{item.id}}"
+          >查看报告</button>
         </view>
       </view>
-      <view class="map-status">
-        <text class="tag tag-{{bridgeOnline ? 'success' : 'warning'}}">Bridge {{bridgeOnline ? '在线' : '离线'}}</text>
-        <text wx:if="{{poseLabel}}" class="muted pose-label">{{poseLabel}}</text>
-      </view>
-      <ros-slam-map
-        id="activeRosMap"
-        route="{{activeRoute}}"
-        site-id="{{siteId}}"
-        robot-position="{{robotPos}}"
-        track-points="{{poseTrack}}"
-        show-track="{{showTrack}}"
-        height="520"
-      />
     </view>
-    <view class="task-actions">
-      <button wx:if="{{canLaunch && activeTask.showLaunch}}" size="mini" type="primary" catchtap="launch" data-id="{{activeTask.id}}">{{activeTask.launchLabel}}</button>
-      <button wx:if="{{canControl && activeTask.status==='RUNNING'}}" size="mini" catchtap="pause" data-id="{{activeTask.id}}">暂停</button>
-      <button wx:if="{{canControl && activeTask.status==='PAUSED'}}" size="mini" type="primary" catchtap="resume" data-id="{{activeTask.id}}">恢复</button>
-      <button wx:if="{{canTakeover && activeTask.status==='RUNNING'}}" size="mini" catchtap="takeover" data-id="{{activeTask.id}}">接管</button>
-      <button wx:if="{{activeTask.showEstop}}" size="mini" type="warn" catchtap="emergencyStop" data-id="{{activeTask.id}}">急停</button>
-      <button wx:if="{{activeTask.showCancel}}" size="mini" catchtap="cancel" data-id="{{activeTask.id}}">取消</button>
-      <button size="mini" catchtap="goDetail" data-id="{{activeTask.id}}">详情</button>
-    </view>
-  </view>
 
-  <view class="card task-list-card">
-    <view class="card-title flex-between">
-      <text>任务列表</text>
-      <text wx:if="{{canCreate}}" class="link" bindtap="toggleCreate">{{showCreate ? '取消' : '新建任务'}}</text>
+    <view wx:if="{{!filteredTasks.length}}" class="empty-state">
+      <view class="empty-symbol">巡</view>
+      <text class="empty-title">{{emptyText}}</text>
+      <text class="empty-description">可以创建新的机器人巡检计划，并在此跟踪执行状态。</text>
+      <button wx:if="{{canCreate}}" class="empty-action" bindtap="toggleCreate">创建巡检任务</button>
     </view>
-    <view class="task-item" wx:for="{{tasks}}" wx:key="id">
-      <view class="flex-between task-head" bindtap="goDetail" data-id="{{item.id}}">
-        <text class="task-name">{{item.name}}</text>
-        <task-status-tag status="{{item.status}}" />
-      </view>
-      <progress percent="{{item.progress}}" stroke-width="6" activeColor="#1768f2" />
-      <view class="task-actions">
-        <button wx:if="{{canLaunch && item.showLaunch}}" size="mini" type="primary" catchtap="launch" data-id="{{item.id}}">{{item.launchLabel}}</button>
-        <button wx:if="{{canControl && item.status==='RUNNING'}}" size="mini" catchtap="pause" data-id="{{item.id}}">暂停</button>
-        <button wx:if="{{canControl && item.status==='PAUSED'}}" size="mini" type="primary" catchtap="resume" data-id="{{item.id}}">恢复</button>
-        <button wx:if="{{canTakeover && item.status==='RUNNING'}}" size="mini" catchtap="takeover" data-id="{{item.id}}">接管</button>
-        <button wx:if="{{item.showEstop}}" size="mini" type="warn" catchtap="emergencyStop" data-id="{{item.id}}">急停</button>
-        <button wx:if="{{item.showCancel}}" size="mini" catchtap="cancel" data-id="{{item.id}}">取消</button>
-      </view>
-    </view>
-    <view wx:if="{{!tasks.length}}" class="list-empty-hint">暂无任务</view>
   </view>
 </view>
 

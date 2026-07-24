@@ -1,6 +1,6 @@
 {
   "source": "backend",
-  "generatedAt": "2026-07-21T10:05:47.859Z",
+  "generatedAt": "2026-07-24T15:20:04.599Z",
   "permissions": [
     "agent:admin",
     "agent:approve",
@@ -50,6 +50,7 @@
       "workorder:view"
     ],
     "DISPATCHER": [
+      "agent:approve",
       "agent:run",
       "agent:view",
       "alarm:ack",

@@ -72,7 +72,8 @@ class PowerInspectionApplicationTests {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.data.user.username").value("dispatcher"))
         .andExpect(jsonPath("$.data.user.role").value("DISPATCHER"))
-        .andExpect(jsonPath("$.data.permissions[?(@ == 'task:dispatch')]").exists());
+        .andExpect(jsonPath("$.data.permissions[?(@ == 'task:dispatch')]").exists())
+        .andExpect(jsonPath("$.data.permissions[?(@ == 'agent:approve')]").exists());
 
     mockMvc
         .perform(get("/api/v1/auth/me").header("Authorization", bearer(viewerToken)))

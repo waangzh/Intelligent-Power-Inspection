@@ -86,7 +86,8 @@ public class NotificationService {
   public Map<String, Object> pushForAgentAction(String userId, String type, String title, String content, String link, String actionId) {
     if (isDisabled(type)) return Map.of();
     return dataStore.list(DataCategory.NOTIFICATION).stream()
-      .filter(item -> actionId.equals(String.valueOf(item.get("agentActionId"))))
+      .filter(item -> actionId.equals(String.valueOf(item.get("agentActionId")))
+        && userId.equals(String.valueOf(item.get("userId"))))
       .findFirst()
       .orElseGet(() -> push(userId, type, title, content, link, Map.of("agentActionId", actionId)));
   }

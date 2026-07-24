@@ -933,6 +933,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-actions/{actionId}/approver-assignment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["assignApprover"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-actions/{actionId}/approve": {
         parameters: {
             query?: never;
@@ -1925,6 +1941,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-actions/{actionId}/approver-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["approverCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sites/areas/{areaId}": {
         parameters: {
             query?: never;
@@ -2014,6 +2046,7 @@ export interface components {
             data?: components["schemas"]["ManualDetectionResponse"];
         };
         LocateAnythingFinding: {
+            itemId?: string;
             type?: string;
             prompt?: string;
             /** Format: double */
@@ -2030,6 +2063,9 @@ export interface components {
             status?: string;
             inputImageUrl?: string;
             resultImageUrl?: string;
+            detections?: {
+                [key: string]: Record<string, never>;
+            }[];
             findings?: components["schemas"]["LocateAnythingFinding"][];
             warnings?: string[];
             errorMessage?: string;
@@ -2235,6 +2271,12 @@ export interface components {
             policyReason?: string;
             requiresApproval?: boolean;
             idempotencyKey?: string;
+            requestedById?: string;
+            assignedApproverId?: string;
+            assignedApproverName?: string;
+            assignedById?: string;
+            /** Format: date-time */
+            assignedAt?: string;
             approvedById?: string;
             /** Format: date-time */
             approvedAt?: string;
@@ -2262,6 +2304,11 @@ export interface components {
             code?: number;
             message?: string;
             data?: components["schemas"]["ActionResponse"];
+        };
+        AssignApproverRequest: {
+            approverId: string;
+            /** Format: int64 */
+            expectedVersion?: number;
         };
         RoleRequest: {
             /** @enum {string} */
@@ -2549,7 +2596,7 @@ export interface components {
             /** Format: int32 */
             sequenceNo?: number;
             /** @enum {string} */
-            type?: "RUN_STARTED" | "PLAN_CREATED" | "TOOL_CALL_REQUESTED" | "TOOL_CALL_STARTED" | "TOOL_CALL_SUCCEEDED" | "TOOL_CALL_FAILED" | "EVIDENCE_ADDED" | "HUMAN_INPUT_REQUESTED" | "HUMAN_INPUT_RECEIVED" | "LLM_ANALYZED" | "ACTION_PROPOSED" | "ACTION_APPROVED" | "ACTION_REJECTED" | "ACTION_STARTED" | "ACTION_SUCCEEDED" | "ACTION_FAILED" | "RUN_FINISHED" | "RUN_FAILED";
+            type?: "RUN_STARTED" | "PLAN_CREATED" | "TOOL_CALL_REQUESTED" | "TOOL_CALL_STARTED" | "TOOL_CALL_SUCCEEDED" | "TOOL_CALL_FAILED" | "EVIDENCE_ADDED" | "HUMAN_INPUT_REQUESTED" | "HUMAN_INPUT_RECEIVED" | "LLM_ANALYZED" | "ACTION_PROPOSED" | "ACTION_ASSIGNED" | "ACTION_APPROVED" | "ACTION_REJECTED" | "ACTION_STARTED" | "ACTION_SUCCEEDED" | "ACTION_FAILED" | "RUN_FINISHED" | "RUN_FAILED";
             summary?: string;
             detail?: components["schemas"]["JsonNode"];
             /** Format: date-time */
@@ -2616,6 +2663,28 @@ export interface components {
             code?: number;
             message?: string;
             data?: components["schemas"]["RunSummary"][];
+        };
+        ApiResponseListApproverCandidate: {
+            /** Format: int32 */
+            code?: number;
+            message?: string;
+            data?: components["schemas"]["ApproverCandidate"][];
+        };
+        ApproverCandidate: {
+            id?: string;
+            displayName?: string;
+            /** @enum {string} */
+            role?: "ADMIN" | "DISPATCHER" | "VIEWER";
+        };
+        ApiResponseRouteDeletionResult: {
+            /** Format: int32 */
+            code?: number;
+            message?: string;
+            data?: components["schemas"]["RouteDeletionResult"];
+        };
+        RouteDeletionResult: {
+            routeId?: string;
+            archived?: boolean;
         };
         /**
          * @description 权限码，与 Permission 枚举一致
@@ -2864,7 +2933,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseVoid"];
+                    "*/*": components["schemas"]["ApiResponseRouteDeletionResult"];
                 };
             };
         };
@@ -4621,6 +4690,32 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ActionDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseActionResponse"];
+                };
+            };
+        };
+    };
+    assignApprover: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssignApproverRequest"];
             };
         };
         responses: {
@@ -6440,6 +6535,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseActionResponse"];
+                };
+            };
+        };
+    };
+    approverCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                actionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListApproverCandidate"];
                 };
             };
         };

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.powerinspection.agent.domain.AgentEnums;
+import com.powerinspection.user.UserRole;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
@@ -36,6 +37,15 @@ public final class AgentDtos {
     public ActionDecisionRequest(long expectedVersion, String comment) {
       this(expectedVersion, comment, null);
     }
+  }
+
+  public record AssignApproverRequest(
+    @JsonProperty("expectedVersion") @JsonAlias("version") @Min(value = 0, message = "动作版本不合法") long expectedVersion,
+    @NotBlank(message = "审批人不能为空") @Size(max = 64) String approverId
+  ) {
+  }
+
+  public record ApproverCandidate(String id, String displayName, UserRole role) {
   }
 
   public record HumanInputRequest(
@@ -108,7 +118,8 @@ public final class AgentDtos {
   public record ActionResponse(
     String id, AgentEnums.ActionType type, String title, String reason, AgentEnums.RiskLevel riskLevel, double confidence,
     AgentEnums.ActionStatus status, JsonNode payload, List<String> evidenceIds, JsonNode payloadAudit,
-    AgentEnums.PolicyDecisionType policyDecision, String policyCode, String policyReason, boolean requiresApproval, String idempotencyKey, String approvedById,
+    AgentEnums.PolicyDecisionType policyDecision, String policyCode, String policyReason, boolean requiresApproval, String idempotencyKey,
+    String requestedById, String assignedApproverId, String assignedApproverName, String assignedById, Instant assignedAt, String approvedById,
     Instant approvedAt, String approvalComment, String rejectedById, Instant rejectedAt,
     String rejectionComment, Instant executionStartedAt, Instant executionCompletedAt,
     JsonNode result, String errorCode, String errorMessage, Instant createdAt, Instant updatedAt, long version

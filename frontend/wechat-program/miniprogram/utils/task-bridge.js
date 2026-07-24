@@ -2,14 +2,14 @@ const READY_DEPLOYMENT_STATE = 'READY_FOR_ROBOT'
 
 const BRIDGE_STATUS_LABELS = {
   STARTING: '启动中',
-  START_FAILED: '启动失败',
+  START_FAILED: '执行异常',
   WAITING_LOCAL_CONFIRM: '待本地确认',
   PAUSING: '暂停中',
   RESUMING: '恢复中',
   CANCELLING: '取消中',
   ESTOPPING: '急停中',
   ESTOPPED: '已急停',
-  FAILED: '失败',
+  FAILED: '执行异常',
   DISCONNECTED: '连接中断',
   RECOVERING: '恢复连接',
   TAKEOVER_PENDING: '接管中',
@@ -56,8 +56,10 @@ function canLaunchTask(task, execution) {
   return LAUNCH_STATUSES.includes(status)
 }
 
-function launchButtonLabel(task) {
-  return isBridgeTask(task) ? '启动' : '下发'
+function launchButtonLabel(task, execution) {
+  const status = resolveTaskStatus(task, execution)
+  if (status === 'START_FAILED') return '重新执行'
+  return isBridgeTask(task) ? '开始执行' : '下发任务'
 }
 
 function isActiveTask(task, execution) {

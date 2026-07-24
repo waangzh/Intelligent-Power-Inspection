@@ -1,14 +1,22 @@
-<map
-  id="piMap"
-  class="map"
-  style="height: {{height}}rpx;"
-  longitude="{{longitude}}"
-  latitude="{{latitude}}"
-  scale="{{scale}}"
-  markers="{{markers}}"
-  polyline="{{polyline}}"
-  polygons="{{polygons}}"
-  show-location="{{showLocation}}"
-  bindtap="onTap"
-  bindmarkertap="onMarkerTap"
-/>
+<view class="map-shell" style="height: {{height}}rpx;">
+  <map
+    id="piMap"
+    class="map"
+    style="height: {{height}}rpx;"
+    longitude="{{longitude}}"
+    latitude="{{latitude}}"
+    scale="{{mapScale}}"
+    markers="{{markers}}"
+    polyline="{{polyline}}"
+    polygons="{{polygons}}"
+    show-location="{{showLocation}}"
+    show-scale="{{showScale}}"
+    bindtap="onTap"
+    bindmarkertap="onMarkerTap"
+  />
+  <cover-view wx:if="{{overlayText}}" class="map-overlay" bindtap="onActionTap">
+    <cover-view class="map-overlay-icon">⌖</cover-view>
+    <cover-view>{{overlayText}}</cover-view>
+    <cover-view class="map-overlay-arrow">›</cover-view>
+  </cover-view>
+</view>

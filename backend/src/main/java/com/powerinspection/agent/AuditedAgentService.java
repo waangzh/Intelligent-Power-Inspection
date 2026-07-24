@@ -254,6 +254,17 @@ public class AuditedAgentService {
   }
 
   @Transactional
+  public List<AgentDtos.ApproverCandidate> approverCandidates(String actionId, UserEntity user) {
+    return actionWorkflowService.approverCandidates(actionId, user);
+  }
+
+  @Transactional
+  public AgentDtos.ActionResponse assignApprover(
+      String actionId, AgentDtos.AssignApproverRequest request, UserEntity user) {
+    return actionResponse(actionWorkflowService.assignApprover(actionId, request, user));
+  }
+
+  @Transactional
   public AgentDtos.ActionResponse action(String actionId) {
     return actionResponse(actionRepository.findById(actionId).orElseThrow(() -> ApiException.notFound("Agent 动作不存在")));
   }
@@ -312,12 +323,20 @@ public class AuditedAgentService {
   @Transactional
   public Map<String, Object> confirmLegacyAction(String actionId, UserEntity user) {
     AgentActionEntity action = actionRepository.findById(actionId).orElseThrow(() -> ApiException.notFound("Agent 动作不存在"));
+    if (action.getAssignedApproverId() == null) {
+      action = actionWorkflowService.assignApprover(
+          actionId, new AgentDtos.AssignApproverRequest(action.getVersion(), user.getId()), user);
+    }
     return legacyAction(approveAction(actionId, new AgentDtos.ActionDecisionRequest(action.getVersion(), "通过旧接口确认", null), user));
   }
 
   @Transactional
   public Map<String, Object> rejectLegacyAction(String actionId, UserEntity user) {
     AgentActionEntity action = actionRepository.findById(actionId).orElseThrow(() -> ApiException.notFound("Agent 动作不存在"));
+    if (action.getAssignedApproverId() == null) {
+      action = actionWorkflowService.assignApprover(
+          actionId, new AgentDtos.AssignApproverRequest(action.getVersion(), user.getId()), user);
+    }
     return legacyAction(rejectAction(actionId, new AgentDtos.ActionDecisionRequest(action.getVersion(), "通过旧接口拒绝", null), user));
   }
 
@@ -717,7 +736,12 @@ public class AuditedAgentService {
   }
 
   private AgentDtos.ActionResponse actionResponse(AgentActionEntity item) {
-    return new AgentDtos.ActionResponse(item.getId(), item.getType(), item.getTitle(), item.getReason(), item.getRiskLevel(), item.getConfidence(), item.getStatus(), node(item.getPayloadJson()), actionEvidenceIds(item), node(item.getPayloadAuditJson()), item.getPolicyDecision(), item.getPolicyCode(), item.getPolicyReason(), item.isRequiresApproval(), item.getIdempotencyKey(), item.getApprovedById(), item.getApprovedAt(), item.getApprovalComment(), item.getRejectedById(), item.getRejectedAt(), item.getRejectionComment(), item.getExecutionStartedAt(), item.getExecutionCompletedAt(), node(item.getResultJson()), item.getErrorCode(), item.getErrorMessage(), item.getCreatedAt(), item.getUpdatedAt(), item.getVersion());
+    return new AgentDtos.ActionResponse(item.getId(), item.getType(), item.getTitle(), item.getReason(), item.getRiskLevel(), item.getConfidence(), item.getStatus(), node(item.getPayloadJson()), actionEvidenceIds(item), node(item.getPayloadAuditJson()), item.getPolicyDecision(), item.getPolicyCode(), item.getPolicyReason(), item.isRequiresApproval(), item.getIdempotencyKey(), item.getRequestedById(), item.getAssignedApproverId(), assignedApproverName(item), item.getAssignedById(), item.getAssignedAt(), item.getApprovedById(), item.getApprovedAt(), item.getApprovalComment(), item.getRejectedById(), item.getRejectedAt(), item.getRejectionComment(), item.getExecutionStartedAt(), item.getExecutionCompletedAt(), node(item.getResultJson()), item.getErrorCode(), item.getErrorMessage(), item.getCreatedAt(), item.getUpdatedAt(), item.getVersion());
+  }
+
+  private String assignedApproverName(AgentActionEntity item) {
+    if (item.getAssignedApproverId() == null) return null;
+    return userRepository.findById(item.getAssignedApproverId()).map(UserEntity::getDisplayName).orElse(null);
   }
 
   private List<String> actionEvidenceIds(AgentActionEntity item) { try { return objectMapper.readValue(item.getEvidenceIdsJson(), new TypeReference<List<String>>() { }); } catch (Exception ex) { return List.of(); } }

@@ -1,6 +1,8 @@
 /** AUTO-GENERATED — 请勿手工编辑。运行: npm run api:generate */
 export const agentActionsActionId = '/api/v1/agent-actions/{actionId}' as const
 export const agentActionsActionIdApprove = '/api/v1/agent-actions/{actionId}/approve' as const
+export const agentActionsActionIdApproverAssignment = '/api/v1/agent-actions/{actionId}/approver-assignment' as const
+export const agentActionsActionIdApproverCandidates = '/api/v1/agent-actions/{actionId}/approver-candidates' as const
 export const agentActionsActionIdReject = '/api/v1/agent-actions/{actionId}/reject' as const
 export const agentActionsActionIdRetry = '/api/v1/agent-actions/{actionId}/retry' as const
 export const agentCases = '/api/v1/agent-cases' as const
@@ -124,6 +126,8 @@ export const workOrdersIdStatus = '/api/v1/work-orders/{id}/status' as const
 export const API_PATHS = {
   agentActionsActionId: '/api/v1/agent-actions/{actionId}',
   agentActionsActionIdApprove: '/api/v1/agent-actions/{actionId}/approve',
+  agentActionsActionIdApproverAssignment: '/api/v1/agent-actions/{actionId}/approver-assignment',
+  agentActionsActionIdApproverCandidates: '/api/v1/agent-actions/{actionId}/approver-candidates',
   agentActionsActionIdReject: '/api/v1/agent-actions/{actionId}/reject',
   agentActionsActionIdRetry: '/api/v1/agent-actions/{actionId}/retry',
   agentCases: '/api/v1/agent-cases',

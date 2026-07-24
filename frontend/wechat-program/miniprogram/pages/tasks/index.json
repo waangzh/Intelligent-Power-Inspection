@@ -4,9 +4,7 @@
   "backgroundColorTop": "#071e42",
   "backgroundColorBottom": "#f5f8fc",
   "usingComponents": {
-    "page-header": "/components/page-header/index",
     "task-status-tag": "/components/task-status-tag/index",
-    "ros-slam-map": "/components/ros-slam-map/index",
     "inline-tab-bar": "/components/inline-tab-bar/index"
   }
 }

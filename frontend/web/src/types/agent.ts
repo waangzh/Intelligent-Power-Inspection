@@ -1,3 +1,5 @@
+import type { UserRole } from '@/types/auth'
+
 export type AgentStatus = 'RUNNING' | 'SUCCEEDED' | 'FAILED'
 export type AgentInputType = 'TASK' | 'ALARM' | 'FREE_TEXT'
 export type AgentActionStatus = 'PENDING' | 'CONFIRMED' | 'REJECTED'
@@ -124,6 +126,7 @@ export type AgentStepType =
   | 'HUMAN_INPUT_RECEIVED'
   | 'LLM_ANALYZED'
   | 'ACTION_PROPOSED'
+  | 'ACTION_ASSIGNED'
   | 'ACTION_APPROVED'
   | 'ACTION_REJECTED'
   | 'ACTION_STARTED'
@@ -241,6 +244,11 @@ export interface AuditedAgentAction {
   policyReason: string
   requiresApproval: boolean
   idempotencyKey: string
+  requestedById?: string
+  assignedApproverId?: string
+  assignedApproverName?: string
+  assignedById?: string
+  assignedAt?: string
   approvedById?: string
   approvedAt?: string
   approvalComment?: string
@@ -255,6 +263,17 @@ export interface AuditedAgentAction {
   createdAt: string
   updatedAt: string
   version: number
+}
+
+export interface AgentApproverCandidate {
+  id: string
+  displayName: string
+  role: UserRole
+}
+
+export interface AgentApproverAssignmentRequest {
+  expectedVersion: number
+  approverId: string
 }
 
 export interface AgentRunDetail {

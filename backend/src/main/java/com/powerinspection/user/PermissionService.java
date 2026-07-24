@@ -52,6 +52,7 @@ public class PermissionService {
             Permission.WORKORDER_PROCESS,
             Permission.AGENT_VIEW,
             Permission.AGENT_RUN,
+            Permission.AGENT_APPROVE,
             Permission.ROBOT_LOCATION_VIEW,
             Permission.ROBOT_TRACK_VIEW));
     ROLE_PERMISSIONS.put(

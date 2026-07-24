@@ -33,6 +33,8 @@ import type { PersistedRouteDraftReport, RouteDraftValidationReport, RouteExecut
 import type {
   AgentAction,
   AgentActionDecisionRequest,
+  AgentApproverAssignmentRequest,
+  AgentApproverCandidate,
   AgentHumanInputRequest,
   AgentCaseDetail,
   AgentCaseSummary,
@@ -250,4 +252,6 @@ export const resourcesApi = {
   approveAuditedAgentAction: (id: string, body: AgentActionDecisionRequest) => http.post<AuditedAgentAction>(`/agent-actions/${id}/approve`, body),
   rejectAuditedAgentAction: (id: string, body: AgentActionDecisionRequest) => http.post<AuditedAgentAction>(`/agent-actions/${id}/reject`, body),
   retryAuditedAgentAction: (id: string, body: AgentActionDecisionRequest) => http.post<AuditedAgentAction>(`/agent-actions/${id}/retry`, body),
+  listAgentApproverCandidates: (id: string) => http.get<AgentApproverCandidate[]>(`/agent-actions/${id}/approver-candidates`),
+  assignAgentApprover: (id: string, body: AgentApproverAssignmentRequest) => http.post<AuditedAgentAction>(`/agent-actions/${id}/approver-assignment`, body),
 }

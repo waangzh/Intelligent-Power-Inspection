@@ -177,7 +177,7 @@
       <section class="decision-column">
         <el-card shadow="never" class="agent-card source-card ai-card">
           <div class="source-head">
-            <span class="source-index">A</span>
+            <span class="source-index" title="AI 分析"><el-icon><Cpu /></el-icon></span>
             <div>
               <div class="source-kicker">AI ANALYSIS</div>
               <div class="panel-title">AI 分析</div>
@@ -187,37 +187,48 @@
           <div class="agent-panel-scroll source-scroll">
             <el-empty v-if="!analysis" description="等待 AI 生成研判结论" :image-size="64" />
             <template v-else>
-              <div class="ai-summary">
-                <div class="metric-cell">
-                  <span>缺陷等级</span>
-                  <strong :class="`risk-${analysis.defectLevel.toLowerCase()}`">{{ defectLabel(analysis.defectLevel) }}</strong>
-                </div>
-                <div class="metric-cell">
-                  <span>置信度</span>
-                  <strong>{{ Math.round(analysis.confidence * 100) }}%</strong>
-                </div>
-              </div>
-              <div class="analysis-block">
+              <div class="analysis-block inference-summary">
                 <h3>推理摘要</h3>
                 <p>{{ analysis.cause }}</p>
               </div>
+
+              <div class="ai-metrics">
+                <div class="defect-metric">
+                  <span>缺陷等级</span>
+                  <strong :class="`risk-${analysis.defectLevel.toLowerCase()}`">{{ defectLabel(analysis.defectLevel) }}</strong>
+                  <small>{{ riskLevelLabel(analysis.defectLevel) }}风险</small>
+                </div>
+                <div class="confidence-metric">
+                  <div
+                    class="confidence-ring"
+                    :style="{ '--confidence': `${Math.round(analysis.confidence * 100) * 3.6}deg` }"
+                  >
+                    <span>{{ Math.round(analysis.confidence * 100) }}%</span>
+                  </div>
+                  <div><span>研判置信度</span><small>{{ confidenceLabel(analysis.confidence) }}</small></div>
+                </div>
+              </div>
+
+              <div class="analysis-block evidence-digest">
+                <div class="block-heading"><h3>引用证据</h3><span>{{ referencedEvidence.length }} 条</span></div>
+                <button
+                  v-for="item in referencedEvidence"
+                  :key="item.evidence.id"
+                  type="button"
+                  class="evidence-digest-row"
+                  @click="scrollToEvidence(item.evidence.id)"
+                >
+                  <span class="evidence-kind">{{ item.evidence.sourceType }}</span>
+                  <span class="evidence-digest-copy"><strong>{{ item.evidence.title || item.role }}</strong><small>{{ item.statement }}</small></span>
+                  <time>{{ shortTime(item.evidence.collectedAt) }}</time>
+                </button>
+              </div>
+
               <div class="analysis-block recommendation-block">
                 <h3>推荐动作</h3>
-                <ol><li v-for="item in analysis.recommendedActions" :key="item">{{ item }}</li></ol>
-              </div>
-              <div class="analysis-block citations-block">
-                <h3>引用证据</h3>
-                <button
-                  v-for="(item, idx) in analysis.evidenceReferences"
-                  :key="item.evidenceId"
-                  type="button"
-                  class="citation-link"
-                  @click="scrollToEvidence(item.evidenceId)"
-                >
-                  <span>[E{{ idx + 1 }}]</span>
-                  <strong>{{ item.role }}</strong>
-                  <small>{{ item.statement }}</small>
-                </button>
+                <div class="recommendation-list">
+                  <span v-for="(item, index) in analysis.recommendedActions" :key="item"><b>{{ index + 1 }}</b>{{ item }}</span>
+                </div>
               </div>
             </template>
           </div>
@@ -225,28 +236,50 @@
 
         <el-card shadow="never" class="agent-card source-card policy-card">
           <div class="source-head">
-            <span class="source-index">B</span>
+            <span class="source-index" title="系统策略"><el-icon><Operation /></el-icon></span>
             <div>
               <div class="source-kicker">SYSTEM POLICY</div>
               <div class="panel-title">系统策略</div>
             </div>
           </div>
-          <div class="policy-counts">
-            <div><strong>{{ policyCount('AUTO_EXECUTE') }}</strong><span>AUTO</span></div>
-            <div><strong>{{ policyCount('REQUIRE_APPROVAL') }}</strong><span>APPROVAL</span></div>
-            <div><strong>{{ policyCount('DENY') }}</strong><span>DENY</span></div>
-          </div>
           <div class="agent-panel-scroll source-scroll">
             <div v-if="!policyActions.length" class="session-empty">暂无策略判定</div>
-            <article v-for="action in policyActions" :key="action.id" class="policy-item">
-              <div class="policy-line">
-                <span class="policy-decision" :class="`decision-${action.policyDecision.toLowerCase()}`">{{ action.policyDecision }}</span>
-                <el-tag size="small" effect="plain" :type="riskLevelType(action.riskLevel)">{{ riskLevelLabel(action.riskLevel) }}风险</el-tag>
+            <template v-else>
+              <div class="policy-overview">
+                <div class="policy-fact">
+                  <span>决策类型</span>
+                  <strong class="policy-decision" :class="`decision-${primaryPolicyDecision?.toLowerCase()}`">{{ policyDecisionLabel(primaryPolicyDecision) }}</strong>
+                </div>
+                <div class="policy-fact">
+                  <span>风险等级</span>
+                  <strong :class="primaryRiskLevel ? `risk-${primaryRiskLevel.toLowerCase()}` : ''">{{ primaryRiskLevel ? `${riskLevelLabel(primaryRiskLevel)}风险` : '-' }}</strong>
+                </div>
+                <div class="policy-fact">
+                  <span>是否可自动执行</span>
+                  <strong :class="canAutoExecute ? 'auto-yes' : 'auto-no'">{{ canAutoExecute ? '是' : '否' }}</strong>
+                </div>
               </div>
-              <h3>{{ action.title }}</h3>
-              <p>{{ action.policyReason }}</p>
-              <div class="policy-meta"><code>{{ action.policyCode }}</code><span>置信度 {{ Math.round(action.confidence * 100) }}%</span></div>
-            </article>
+
+              <div class="policy-section">
+                <div class="block-heading"><h3>策略依据</h3><span>{{ policyActions.length }} 项动作</span></div>
+                <p v-for="reason in policyReasons" :key="reason">{{ reason }}</p>
+              </div>
+
+              <div class="policy-section policy-rules">
+                <div class="block-heading"><h3>策略依据 / 规则匹配</h3><span>{{ policyRules.length }} 条</span></div>
+                <div v-for="action in policyRules" :key="action.policyCode" class="policy-rule">
+                  <code>{{ action.policyCode }}</code>
+                  <span>{{ action.title }}</span>
+                  <small>{{ Math.round(action.confidence * 100) }}%</small>
+                </div>
+              </div>
+
+              <div class="policy-counts">
+                <div><strong>{{ policyCount('AUTO_EXECUTE') }}</strong><span>AUTO</span></div>
+                <div><strong>{{ policyCount('REQUIRE_APPROVAL') }}</strong><span>APPROVAL</span></div>
+                <div><strong>{{ policyCount('DENY') }}</strong><span>DENY</span></div>
+              </div>
+            </template>
 
             <template v-if="executionActions.length">
               <div class="sub-section-title execution-title"><span>执行记录</span><small>区别于 AI 建议</small></div>
@@ -266,7 +299,7 @@
 
         <el-card shadow="never" class="agent-card source-card human-card">
           <div class="source-head">
-            <span class="source-index">C</span>
+            <span class="source-index" title="人工决策"><el-icon><UserFilled /></el-icon></span>
             <div>
               <div class="source-kicker">HUMAN DECISION</div>
               <div class="panel-title">人工决策</div>
@@ -278,7 +311,7 @@
               <div class="question-head"><el-icon><QuestionFilled /></el-icon><span class="question-title">补充证据</span></div>
               <p>{{ agentStore.activeRun.question.question.prompt }}</p>
               <template v-if="can('agent:run') && agentStore.activeRun.run.status === 'WAITING_HUMAN'">
-                <el-input v-model="humanAnswer" type="textarea" :rows="2" maxlength="2000" show-word-limit placeholder="输入现场确认信息" />
+                <el-input id="human-evidence-input" v-model="humanAnswer" type="textarea" :rows="2" maxlength="2000" show-word-limit placeholder="输入现场确认信息" />
                 <div class="question-actions">
                   <el-button type="warning" size="small" @click="submitAnswer">提交证据</el-button>
                   <el-button size="small" @click="continueWithEvidence">按现有证据继续</el-button>
@@ -287,17 +320,76 @@
               </template>
             </div>
 
-            <article v-for="action in pendingActions" :key="`approval-${action.id}`" class="approval-item">
-              <div class="approval-head">
-                <div><strong>{{ action.title }}</strong><span>{{ action.reason }}</span></div>
-                <el-tag size="small" :type="riskLevelType(action.riskLevel)">{{ riskLevelLabel(action.riskLevel) }}风险</el-tag>
+            <template v-if="pendingActions.length">
+              <div class="approval-table">
+                <div class="approval-table-head">
+                  <span>待审批动作</span><span>风险</span><span>置信度</span>
+                </div>
+                <div v-for="action in pendingActions" :key="`approval-${action.id}`" class="approval-row">
+                  <span class="approval-action">
+                    <el-checkbox v-model="selectedActionIds" :value="action.id" :disabled="approvalBusy || assignmentBusy || !canInteractWithAction(action)" />
+                    <span>
+                      <strong>{{ action.title }}</strong>
+                      <small>{{ action.reason }}</small>
+                      <small class="approver-state" :class="{ assigned: action.assignedApproverId }">{{ approvalStateLabel(action) }}</small>
+                    </span>
+                  </span>
+                  <el-tag size="small" effect="light" :type="riskLevelType(action.riskLevel)">{{ riskLevelLabel(action.riskLevel) }}</el-tag>
+                  <b>{{ Math.round(action.confidence * 100) }}%</b>
+                </div>
               </div>
-              <el-input v-if="can('agent:approve')" v-model="decisionComments[action.id]" size="small" maxlength="500" placeholder="审批意见（选填）" />
-              <div v-if="can('agent:approve')" class="approval-actions">
-                <el-button type="success" size="small" @click="confirm(action)"><el-icon><CircleCheck /></el-icon>批准并执行</el-button>
-                <el-button type="danger" plain size="small" @click="reject(action)"><el-icon><Close /></el-icon>拒绝</el-button>
+
+              <div v-if="approverPanelVisible" class="approver-assignment">
+                <div class="approver-summary">
+                  <span class="approver-summary-icon"><el-icon><UserFilled /></el-icon></span>
+                  <span class="approver-summary-copy"><small>当前审批人</small><strong>{{ currentApproverLabel }}</strong></span>
+                  <el-button v-if="allSelectedAssigned && canAssignSelected && !showApproverEditor" text @click="openApproverEditor">
+                    <el-icon><Refresh /></el-icon>更换审批人
+                  </el-button>
+                </div>
+                <div v-if="showApproverEditor" class="assignment-editor">
+                  <div class="block-heading"><h3>{{ allSelectedAssigned ? '更换审批人' : '指定审批人' }}</h3><span>已选 {{ selectedActions.length }} 项</span></div>
+                  <div class="assignment-controls">
+                    <el-select v-model="selectedApproverId" filterable placeholder="选择其他审批人" :loading="approverLoading" :disabled="assignmentBusy">
+                      <el-option
+                        v-for="candidate in approverCandidates"
+                        :key="candidate.id"
+                        :label="candidateOptionLabel(candidate)"
+                        :value="candidate.id"
+                        :disabled="candidate.id === currentAssignedApproverId"
+                      />
+                    </el-select>
+                    <el-tooltip :disabled="!selectedApproverUnchanged" content="已是当前审批人" placement="top">
+                      <span class="assignment-submit-wrap">
+                        <el-button type="primary" :loading="assignmentBusy" :disabled="!selectedApproverId || selectedApproverUnchanged" @click="assignSelectedApprover">
+                          <el-icon><UserFilled /></el-icon>{{ allSelectedAssigned ? '确认更换' : '指定' }}
+                        </el-button>
+                      </span>
+                    </el-tooltip>
+                    <el-button v-if="allSelectedAssigned" :disabled="assignmentBusy" @click="closeApproverEditor">取消</el-button>
+                  </div>
+                </div>
               </div>
-            </article>
+
+              <div v-if="can('agent:approve')" class="decision-box">
+                <div class="block-heading"><h3>操作结论</h3><span>已选 {{ selectedActions.length }} / {{ pendingActions.length }}</span></div>
+                <div class="decision-buttons">
+                  <el-button type="success" :loading="approvalBusy" :disabled="!canDecideSelected" @click="decideSelected('approve')"><el-icon><CircleCheck /></el-icon>批准并执行</el-button>
+                  <el-button type="danger" plain :loading="approvalBusy" :disabled="!canDecideSelected" @click="decideSelected('reject')"><el-icon><Close /></el-icon>拒绝</el-button>
+                </div>
+                <p v-if="!canDecideSelected" class="decision-hint">{{ decisionDisabledReason }}</p>
+                <el-tooltip :disabled="Boolean(agentStore.activeRun?.question?.question)" content="当前 Run 未发起补证问题" placement="top">
+                  <el-button class="evidence-request-button" plain :disabled="!agentStore.activeRun?.question?.question" @click="scrollToHumanInput">
+                    <el-icon><DocumentAdd /></el-icon>补充凭证
+                  </el-button>
+                </el-tooltip>
+              </div>
+
+              <div v-if="can('agent:approve')" class="approval-note">
+                <span>备注（选填）</span>
+                <el-input v-model="approvalComment" type="textarea" :rows="2" maxlength="500" show-word-limit placeholder="输入审批依据、现场确认或补充说明" />
+              </div>
+            </template>
 
             <template v-if="reviewedActions.length">
               <div class="sub-section-title review-title"><span>人工处理记录</span><small>{{ reviewedActions.length }} 条</small></div>
@@ -307,6 +399,11 @@
                 <p v-if="reviewComment(action)">{{ reviewComment(action) }}</p>
               </article>
             </template>
+
+            <div v-if="pendingActions.length || reviewedActions.length" class="operator-audit">
+              <div><span class="operator-avatar"><User /></span><span>操作人<strong>{{ reviewedByLabel(latestReview?.item) }}</strong></span></div>
+              <div><span>操作时间</span><strong>{{ latestReview ? fmt(latestReview.at) : '尚未审批' }}</strong></div>
+            </div>
 
             <div v-if="!pendingActions.length && !reviewedActions.length && !agentStore.activeRun?.question?.question" class="human-empty">
               <el-icon><CircleCheck /></el-icon>
@@ -355,7 +452,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
@@ -364,33 +461,47 @@ import {
   Close,
   Connection,
   Cpu,
+  DocumentAdd,
   FolderOpened,
+  Operation,
   Plus,
   QuestionFilled,
   Refresh,
   Tools,
   User,
+  UserFilled,
   Warning,
 } from '@element-plus/icons-vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { useAlarmStore } from '@/stores/alarm'
 import { useAgentStore } from '@/stores/agent'
+import { useAuthStore } from '@/stores/auth'
 import { useTaskStore } from '@/stores/task'
 import { usePermission } from '@/composables/usePermission'
 import { ALARM_SEVERITY_LABELS, TASK_STATUS_LABELS } from '@/types'
+import { ROLE_LABELS } from '@/types/auth'
 import type { Alarm, AlarmSeverity, InspectionTask, TaskStatus } from '@/types'
-import type { AgentCaseStatus, AgentPolicyDecision, AgentRiskLevel, AgentRunStatus, AgentStepType, AuditedAgentAction, AuditedAgentActionStatus, AuditedAgentConclusion, AuditedAgentEvidence, AuditedAgentToolCall } from '@/types/agent'
+import type { AgentApproverCandidate, AgentCaseStatus, AgentPolicyDecision, AgentRiskLevel, AgentRunStatus, AgentStepType, AuditedAgentAction, AuditedAgentActionStatus, AuditedAgentConclusion, AuditedAgentEvidence, AuditedAgentToolCall } from '@/types/agent'
 
 const pageRoute = useRoute()
 const agentStore = useAgentStore()
 const alarmStore = useAlarmStore()
+const authStore = useAuthStore()
 const taskStore = useTaskStore()
 const { can } = usePermission()
 const form = reactive({ taskId: '', alarmId: '', goal: '', operatorNote: '' })
 const caseFilter = ref('')
 const highlightEvidenceId = ref('')
 const humanAnswer = ref('')
-const decisionComments = reactive<Record<string, string>>({})
+const approvalComment = ref('')
+const approvalBusy = ref(false)
+const assignmentBusy = ref(false)
+const approverLoading = ref(false)
+const approverCandidates = ref<AgentApproverCandidate[]>([])
+const selectedApproverId = ref('')
+const selectedActionIds = ref<string[]>([])
+const showApproverEditor = ref(false)
+let approverLoadSequence = 0
 
 const caseFilterChips = [
   { key: '', label: '全部' },
@@ -422,6 +533,59 @@ const policyActions = computed(() => agentStore.activeRun?.actions ?? [])
 const pendingActions = computed(() => policyActions.value.filter((item) => item.status === 'PROPOSED' && item.policyDecision === 'REQUIRE_APPROVAL'))
 const reviewedActions = computed(() => policyActions.value.filter((item) => Boolean(item.approvedAt || item.rejectedAt)))
 const executionActions = computed(() => policyActions.value.filter((item) => !['PROPOSED', 'APPROVED', 'REJECTED'].includes(item.status)))
+const selectedActions = computed(() => pendingActions.value.filter((item) => selectedActionIds.value.includes(item.id)))
+const canAssignSelected = computed(() => Boolean(selectedActions.value.length) && selectedActions.value.every(canAssignAction))
+const allSelectedAssigned = computed(() => Boolean(selectedActions.value.length) && selectedActions.value.every((action) => Boolean(action.assignedApproverId)))
+const currentAssignedApproverId = computed(() => {
+  const ids = [...new Set(selectedActions.value.map((action) => action.assignedApproverId).filter(Boolean))]
+  return ids.length === 1 ? ids[0] || '' : ''
+})
+const currentApproverLabel = computed(() => {
+  if (!allSelectedAssigned.value) return '尚未指定'
+  if (!currentAssignedApproverId.value) return '所选动作审批人不一致'
+  if (currentAssignedApproverId.value === authStore.user?.id) {
+    return authStore.user.role === 'ADMIN' ? '管理员本人' : '当前用户本人'
+  }
+  const action = selectedActions.value.find((item) => item.assignedApproverId === currentAssignedApproverId.value)
+  return action?.assignedApproverName || currentAssignedApproverId.value
+})
+const approverPanelVisible = computed(() => Boolean(selectedActions.value.length) && (allSelectedAssigned.value || canAssignSelected.value))
+const selectedApproverUnchanged = computed(() => Boolean(selectedApproverId.value) && selectedApproverId.value === currentAssignedApproverId.value)
+const canDecideSelected = computed(() => Boolean(selectedActions.value.length)
+  && can('agent:approve')
+  && selectedActions.value.every(isAssignedToCurrentUser))
+const decisionDisabledReason = computed(() => {
+  if (!selectedActions.value.length) return '请选择分配给你的待审批动作'
+  if (selectedActions.value.some((action) => !action.assignedApproverId)) return '所选动作尚未指定审批人'
+  return '所选动作只能由指定审批人处理'
+})
+const referencedEvidence = computed(() => {
+  const items = agentStore.activeRun?.evidence ?? []
+  const references = analysis.value?.evidenceReferences ?? []
+  const mapped = references
+    .map((reference) => {
+      const evidence = items.find((item) => item.id === reference.evidenceId)
+      return evidence ? { evidence, role: reference.role, statement: reference.statement } : null
+    })
+    .filter((item): item is { evidence: AuditedAgentEvidence; role: string; statement: string } => Boolean(item))
+  return mapped.length ? mapped : items.slice(0, 4).map((evidence) => ({ evidence, role: evidenceSourceLabel(evidence.sourceType), statement: evidence.summary }))
+})
+const primaryPolicyDecision = computed<AgentPolicyDecision | undefined>(() => {
+  if (policyActions.value.some((item) => item.policyDecision === 'DENY')) return 'DENY'
+  if (policyActions.value.some((item) => item.policyDecision === 'REQUIRE_APPROVAL')) return 'REQUIRE_APPROVAL'
+  return policyActions.value.some((item) => item.policyDecision === 'AUTO_EXECUTE') ? 'AUTO_EXECUTE' : undefined
+})
+const primaryRiskLevel = computed<AgentRiskLevel | undefined>(() => {
+  const order: AgentRiskLevel[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW']
+  return order.find((level) => policyActions.value.some((item) => item.riskLevel === level))
+})
+const canAutoExecute = computed(() => Boolean(policyActions.value.length) && policyActions.value.every((item) => item.policyDecision === 'AUTO_EXECUTE'))
+const policyReasons = computed(() => [...new Set(policyActions.value.map((item) => item.policyReason).filter(Boolean))])
+const policyRules = computed(() => [...new Map(policyActions.value.map((item) => [item.policyCode, item])).values()])
+const latestReview = computed(() => reviewedActions.value
+  .map((item) => ({ item, at: reviewedAt(item) }))
+  .filter((entry): entry is { item: AuditedAgentAction; at: string } => Boolean(entry.at))
+  .sort((left, right) => new Date(right.at).getTime() - new Date(left.at).getTime())[0])
 
 const runPhaseIndex = computed(() => {
   const status = agentStore.activeRun?.run.status
@@ -443,6 +607,37 @@ onMounted(async () => {
 })
 
 onUnmounted(() => agentStore.stopRealtime())
+
+watch(pendingActions, (actions) => {
+  const availableIds = new Set(actions.filter(canInteractWithAction).map((item) => item.id))
+  const retained = selectedActionIds.value.filter((id) => availableIds.has(id))
+  selectedActionIds.value = retained.length ? retained : [...availableIds]
+}, { immediate: true })
+
+const selectedActionVersionKey = computed(() => selectedActions.value.map((item) => `${item.id}:${item.version}`).join(','))
+
+watch(selectedActionVersionKey, () => {
+  showApproverEditor.value = Boolean(selectedActions.value.length && canAssignSelected.value && !allSelectedAssigned.value)
+}, { immediate: true })
+
+watch([selectedActionVersionKey, showApproverEditor], async () => {
+  const sequence = ++approverLoadSequence
+  approverCandidates.value = []
+  selectedApproverId.value = ''
+  const action = selectedActions.value[0]
+  if (!action || !canAssignSelected.value || !showApproverEditor.value) return
+  approverLoading.value = true
+  try {
+    const candidates = await agentStore.loadApproverCandidates(action.id)
+    if (sequence === approverLoadSequence) approverCandidates.value = candidates
+  } catch (error) {
+    if (sequence === approverLoadSequence) {
+      ElMessage.error(error instanceof Error ? error.message : '审批人列表加载失败')
+    }
+  } finally {
+    if (sequence === approverLoadSequence) approverLoading.value = false
+  }
+}, { immediate: true })
 
 async function createCase() {
   if (!form.goal.trim()) {
@@ -479,8 +674,71 @@ function taskOptionLabel(task: InspectionTask) { return `${task.name} · ${taskS
 function alarmSeverityLabel(severity: AlarmSeverity) { return ALARM_SEVERITY_LABELS[severity] }
 function alarmSeverityType(severity: AlarmSeverity) { return { LOW: 'info', MEDIUM: 'warning', HIGH: 'warning', CRITICAL: 'danger' }[severity] as 'info' | 'warning' | 'danger' }
 function taskStatusLabel(status: TaskStatus) { return TASK_STATUS_LABELS[status] }
-async function confirm(action: AuditedAgentAction) { await agentStore.approveAction(action, decisionComments[action.id]?.trim() || '批准执行'); delete decisionComments[action.id]; ElMessage.success('动作已批准') }
-async function reject(action: AuditedAgentAction) { await agentStore.rejectAction(action, decisionComments[action.id]?.trim() || '拒绝执行'); delete decisionComments[action.id]; ElMessage.success('动作已拒绝') }
+function canAssignAction(action: AuditedAgentAction) {
+  const userId = authStore.user?.id
+  return Boolean(userId && (can('agent:admin') || action.requestedById === userId))
+}
+function isAssignedToCurrentUser(action: AuditedAgentAction) {
+  return Boolean(authStore.user?.id && action.assignedApproverId === authStore.user.id)
+}
+function canInteractWithAction(action: AuditedAgentAction) {
+  return canAssignAction(action) || (can('agent:approve') && isAssignedToCurrentUser(action))
+}
+function approvalStateLabel(action: AuditedAgentAction) {
+  if (!action.assignedApproverId) return '待指定审批人'
+  if (action.assignedApproverId === authStore.user?.id) return '待你审批'
+  return `待 ${action.assignedApproverName || action.assignedApproverId} 审批`
+}
+function candidateOptionLabel(candidate: AgentApproverCandidate) {
+  const current = candidate.id === currentAssignedApproverId.value ? ' · 当前' : ''
+  return `${candidate.displayName} · ${ROLE_LABELS[candidate.role]}${current}`
+}
+function openApproverEditor() { showApproverEditor.value = true }
+function closeApproverEditor() { showApproverEditor.value = false }
+async function decideSelected(mode: 'approve' | 'reject') {
+  if (!canDecideSelected.value) { ElMessage.warning(decisionDisabledReason.value); return }
+  const actions = [...selectedActions.value]
+  const comment = approvalComment.value.trim() || (mode === 'approve' ? '批准执行' : '拒绝执行')
+  approvalBusy.value = true
+  let completed = 0
+  try {
+    for (const action of actions) {
+      if (mode === 'approve') await agentStore.approveAction(action, comment)
+      else await agentStore.rejectAction(action, comment)
+      completed += 1
+    }
+    approvalComment.value = ''
+    ElMessage.success(`已${mode === 'approve' ? '批准' : '拒绝'} ${completed} 项动作`)
+  } catch (error) {
+    ElMessage.error(`${completed ? `已处理 ${completed} 项，` : ''}${error instanceof Error ? error.message : '审批操作失败'}`)
+  } finally {
+    approvalBusy.value = false
+  }
+}
+async function assignSelectedApprover() {
+  if (!selectedApproverId.value || !canAssignSelected.value) return
+  if (selectedApproverUnchanged.value) {
+    ElMessage.info('该用户已是当前审批人')
+    return
+  }
+  const actions = [...selectedActions.value]
+  const approverId = selectedApproverId.value
+  const candidate = approverCandidates.value.find((item) => item.id === approverId)
+  assignmentBusy.value = true
+  let completed = 0
+  try {
+    for (const action of actions) {
+      await agentStore.assignApprover(action, approverId)
+      completed += 1
+    }
+    showApproverEditor.value = false
+    ElMessage.success(`已将 ${completed} 项动作指定给 ${candidate?.displayName || '审批人'}`)
+  } catch (error) {
+    ElMessage.error(`${completed ? `已指派 ${completed} 项，` : ''}${error instanceof Error ? error.message : '指定审批人失败'}`)
+  } finally {
+    assignmentBusy.value = false
+  }
+}
 async function retry(action: AuditedAgentAction) { await agentStore.retryAction(action); ElMessage.success('已提交动作重试') }
 async function submitAnswer() {
   if (!humanAnswer.value.trim()) { ElMessage.warning('请输入回答内容'); return }
@@ -490,6 +748,7 @@ async function submitAnswer() {
 }
 async function continueWithEvidence() { await agentStore.submitHumanInput('CONTINUE_WITH_CURRENT_EVIDENCE'); ElMessage.success('已请求基于现有证据继续') }
 async function cancelRun() { await agentStore.cancelActiveRun(); ElMessage.success('Run 已取消') }
+function scrollToHumanInput() { document.getElementById('human-evidence-input')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }
 function fmt(iso?: string) { return iso ? new Date(iso).toLocaleString('zh-CN') : '-' }
 function fmtRelative(iso?: string) {
   if (!iso) return '-'
@@ -520,6 +779,16 @@ function defectLabel(level: AgentRiskLevel) { return { LOW: '低', MEDIUM: '中'
 function riskLevelLabel(level: AgentRiskLevel) { return { LOW: '低', MEDIUM: '中', HIGH: '高', CRITICAL: '紧急' }[level] }
 function riskLevelType(level: AgentRiskLevel) { return { LOW: 'info', MEDIUM: 'warning', HIGH: 'warning', CRITICAL: 'danger' }[level] as 'info' | 'warning' | 'danger' }
 function policyCount(decision: AgentPolicyDecision) { return policyActions.value.filter((item) => item.policyDecision === decision).length }
+function policyDecisionLabel(decision?: AgentPolicyDecision) { return decision ? { AUTO_EXECUTE: 'AUTO_EXECUTE', REQUIRE_APPROVAL: 'REQUIRE_APPROVAL', DENY: 'DENY' }[decision] : '-' }
+function confidenceLabel(value: number) { return value >= 0.85 ? '很高' : value >= 0.7 ? '较高' : value >= 0.5 ? '中等' : '偏低' }
+function evidenceSourceLabel(source: AuditedAgentEvidence['sourceType']) { return { TASK: '任务记录', TASK_EVENT: '任务事件', ALARM: '告警记录', WORK_ORDER: '关联工单', ROBOT: '机器人状态', ROUTE: '巡检路线', VISION_RESULT: '视觉识别', OPERATOR_INPUT: '人工输入', LLM_FALLBACK: '模型降级' }[source] }
+function shortTime(iso?: string) { return iso ? new Date(iso).toLocaleTimeString('zh-CN', { hour12: false }) : '-' }
+function reviewedByLabel(action?: AuditedAgentAction) {
+  const currentUser = authStore.user
+  if (!action) return currentUser?.displayName || '当前操作员'
+  const userId = action.rejectedById || action.approvedById
+  return currentUser && userId === currentUser.id ? currentUser.displayName : userId || '系统记录'
+}
 function reviewerName(action: AuditedAgentAction) { return action.rejectedById || action.approvedById || '系统记录' }
 function reviewedAt(action: AuditedAgentAction) { return action.rejectedAt || action.approvedAt }
 function reviewComment(action: AuditedAgentAction) { return action.rejectionComment || action.approvalComment || '' }
@@ -607,7 +876,9 @@ function scrollToEvidence(evidenceId: string) {
 .decision-column {
   display: grid;
   min-width: 0;
-  grid-template-rows: minmax(250px, 1.05fr) minmax(250px, 1.05fr) minmax(250px, 1fr);
+  align-self: start;
+  grid-auto-rows: auto;
+  align-items: start;
   gap: 12px;
 }
 
@@ -858,22 +1129,40 @@ function scrollToEvidence(evidenceId: string) {
 .tool-duration { color: #72849a; font-family: Consolas, monospace; font-size: 10px; }
 .tool-result { display: block; color: #5d7087; font-size: 11px; line-height: 1.4; }
 
-.source-card :deep(.el-card__body) { padding: 13px; }
-.source-head { min-height: 38px; gap: 9px; margin-bottom: 10px; }
+.source-card {
+  height: auto;
+  min-height: 280px;
+}
+
+.source-card :deep(.el-card__body) {
+  height: auto;
+  min-height: inherit;
+  padding: 16px;
+  overflow: visible;
+}
+
+.source-head { min-height: 42px; gap: 11px; margin-bottom: 14px; }
 .source-head > div { min-width: 0; flex: 1; }
 
 .source-index {
   display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
   place-items: center;
   border-radius: 5px;
   background: #36516f;
   color: #fff;
-  font-family: Consolas, monospace;
-  font-size: 14px;
-  font-weight: 800;
+}
+
+.source-index :deep(svg) { width: 19px; height: 19px; }
+
+.decision-column .panel-title { font-size: 18px; }
+.decision-column .source-kicker { font-size: 11px; }
+.decision-column .source-scroll {
+  flex: 0 1 auto;
+  overflow: visible;
+  padding-right: 0;
 }
 
 .state-label,
@@ -882,7 +1171,7 @@ function scrollToEvidence(evidenceId: string) {
   flex-shrink: 0;
   border-radius: 4px;
   padding: 3px 6px;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -896,69 +1185,120 @@ function scrollToEvidence(evidenceId: string) {
 .ai-card .source-kicker,
 .ai-card .panel-title { color: #1458bd; }
 
-.ai-summary {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  border: 1px solid #cbdcf5;
-  border-radius: 6px;
-  background: #fff;
-}
-
-.metric-cell { padding: 10px 11px; }
-.metric-cell + .metric-cell { border-left: 1px solid #dce7f6; }
-.metric-cell span { display: block; margin-bottom: 4px; color: #68809e; font-size: 10px; font-weight: 650; }
-.metric-cell strong { color: #174ea6; font-size: 20px; line-height: 1.1; }
-.metric-cell .risk-high,
-.metric-cell .risk-critical { color: #d7352f; }
-.metric-cell .risk-medium { color: #b85c00; }
-.metric-cell .risk-low { color: #16844b; }
-
 .analysis-block { padding: 11px 2px 10px; border-bottom: 1px solid #dbe7f7; }
 .analysis-block:last-child { border-bottom: 0; }
 .analysis-block h3,
-.policy-item h3,
-.evidence-item h4 { margin: 0 0 6px; color: #315272; font-size: 11px; font-weight: 750; }
+.evidence-item h4 { margin: 0 0 7px; color: #315272; font-size: 13px; font-weight: 750; }
 .analysis-block p,
-.policy-item p,
-.evidence-item p { margin: 0; color: #3e5875; font-size: 11px; line-height: 1.55; }
-.analysis-block ol { margin: 0; padding-left: 20px; color: #294e7e; font-size: 11px; line-height: 1.65; }
+.evidence-item p { margin: 0; color: #3e5875; font-size: 13px; line-height: 1.65; }
 
-.citation-link {
+.inference-summary {
+  margin-bottom: 8px;
+  border: 1px solid #cbdcf5;
+  border-radius: 6px;
+  background: #fff;
+  padding: 10px 11px;
+}
+
+.ai-metrics {
   display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 1px 7px;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 8px;
+}
+
+.defect-metric,
+.confidence-metric {
+  min-height: 88px;
+  border: 1px solid #cbdcf5;
+  border-radius: 6px;
+  background: #fff;
+  padding: 10px;
+}
+
+.defect-metric { display: flex; flex-direction: column; justify-content: center; text-align: center; }
+.defect-metric span,
+.confidence-metric div > span { color: #66809f; font-size: 12px; font-weight: 700; }
+.defect-metric strong { margin: 6px 0 3px; font-size: 26px; line-height: 1; }
+.defect-metric small,
+.confidence-metric small { color: #748ba6; font-size: 11px; }
+.risk-high,
+.risk-critical { color: #d7352f !important; }
+.risk-medium { color: #b85c00 !important; }
+.risk-low { color: #16844b !important; }
+
+.confidence-metric { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.confidence-metric > div:last-child { display: grid; gap: 3px; }
+.confidence-ring {
+  --confidence: 0deg;
+  position: relative;
+  display: grid;
+  width: 62px;
+  height: 62px;
+  flex: 0 0 62px;
+  place-items: center;
+  border-radius: 50%;
+  background: conic-gradient(#1768f2 var(--confidence), #e2ebf7 0);
+}
+.confidence-ring::after { position: absolute; inset: 7px; border-radius: 50%; background: #fff; content: ''; }
+.confidence-ring span { z-index: 1; color: #174ea6; font-size: 18px; font-weight: 800; }
+
+.block-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.block-heading h3 { margin: 0; color: #315272; font-size: 13px; font-weight: 750; }
+.block-heading > span { color: #7c8ea2; font-size: 11px; }
+
+.evidence-digest-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
   width: 100%;
   margin-top: 5px;
-  border: 0;
-  border-left: 2px solid #79aaf3;
+  align-items: center;
+  border: 1px solid #d6e3f5;
+  border-radius: 5px;
   background: #fff;
   padding: 7px 8px;
-  color: #295da4;
   text-align: left;
   cursor: pointer;
 }
+.evidence-digest-row:hover { border-color: #8bb5f5; background: #f7faff; }
+.evidence-kind { border-radius: 3px; background: #edf4ff; padding: 4px 6px; color: #1768f2; font-family: Consolas, monospace; font-size: 10px; font-weight: 800; }
+.evidence-digest-copy { min-width: 0; }
+.evidence-digest-copy strong,
+.evidence-digest-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.evidence-digest-copy strong { color: #315272; font-size: 12px; }
+.evidence-digest-copy small { margin-top: 3px; color: #71859d; font-size: 11px; }
+.evidence-digest-row time { color: #7a8da4; font-family: Consolas, monospace; font-size: 10px; white-space: nowrap; }
 
-.citation-link:hover { background: #edf5ff; }
-.citation-link span { grid-row: 1 / 3; font-family: Consolas, monospace; font-size: 10px; font-weight: 700; }
-.citation-link strong { font-size: 10px; }
-.citation-link small { color: #667d98; font-size: 10px; line-height: 1.35; }
+.recommendation-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.recommendation-list span { display: flex; min-width: 0; align-items: center; gap: 6px; border: 1px solid #c8daf4; border-radius: 5px; background: #fff; padding: 7px 9px; color: #295da4; font-size: 12px; line-height: 1.45; }
+.recommendation-list b { display: grid; width: 19px; height: 19px; flex: 0 0 19px; place-items: center; border-radius: 3px; background: #1768f2; color: #fff; font-size: 10px; }
 
 .policy-card { background: var(--agent-gray-soft); }
 .policy-card :deep(.el-card__body) { background: var(--agent-gray-soft); }
+.policy-overview { display: grid; grid-template-columns: 1.35fr 0.9fr 0.9fr; border: 1px solid #dfe6ee; border-radius: 6px; background: #fff; }
+.policy-fact { min-width: 0; padding: 9px 10px; }
+.policy-fact + .policy-fact { border-left: 1px solid #e3e9f0; }
+.policy-fact > span { display: block; margin-bottom: 7px; color: #718397; font-size: 11px; font-weight: 650; }
+.policy-fact > strong { display: inline-block; max-width: 100%; color: #29445f; font-size: 13px; overflow-wrap: anywhere; }
+.policy-fact .auto-yes { color: #137a45; }
+.policy-fact .auto-no { color: #c2372f; }
+.policy-section { margin-top: 9px; border: 1px solid #dfe6ee; border-radius: 6px; background: #fff; padding: 9px 10px; }
+.policy-section p { margin: 7px 0 0; color: #566d86; font-size: 12px; line-height: 1.6; }
+.policy-rule { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 7px; align-items: center; margin-top: 7px; }
+.policy-rule code { min-width: 0; overflow: hidden; color: #3d5a78; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.policy-rule span { color: #687d93; font-size: 11px; }
+.policy-rule small { color: #7d8da0; font-size: 11px; }
 .policy-counts { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 8px; border: 1px solid #dfe6ee; border-radius: 6px; background: #fff; }
+.policy-section + .policy-counts { margin-top: 9px; }
 .policy-counts div { padding: 7px 5px; text-align: center; }
 .policy-counts div + div { border-left: 1px solid #e3e9f0; }
 .policy-counts strong { display: block; color: #29445f; font-size: 16px; }
-.policy-counts span { color: #7c8ea2; font-family: Consolas, monospace; font-size: 8px; }
+.policy-counts span { color: #7c8ea2; font-family: Consolas, monospace; font-size: 10px; }
 
-.policy-item { padding: 9px 1px 10px; border-bottom: 1px solid #dfe6ee; }
-.policy-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }
-.policy-decision { max-width: 100%; overflow: hidden; border-radius: 4px; padding: 3px 6px; font-family: Consolas, monospace; font-size: 9px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.policy-decision { max-width: 100%; overflow: hidden; border-radius: 4px; padding: 4px 7px; font-family: Consolas, monospace; font-size: 11px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
 .decision-auto_execute { background: #e8f7ef; color: #137a45; }
 .decision-require_approval { background: #fff0d8; color: #a64b00; }
 .decision-deny { background: #ffe8e6; color: #bd2e27; }
-.policy-meta { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; color: #78899d; font-size: 9px; }
-.policy-meta code { color: #5d7087; font-size: 9px; }
 .execution-title { margin-top: 12px; }
 
 .execution-item {
@@ -975,8 +1315,8 @@ function scrollToEvidence(evidenceId: string) {
 .execution-item > div { min-width: 0; }
 .execution-item strong,
 .execution-item span { display: block; }
-.execution-item strong { color: #29445f; font-size: 10px; }
-.execution-item span { margin-top: 2px; color: #77899d; font-size: 9px; line-height: 1.35; }
+.execution-item strong { color: #29445f; font-size: 12px; }
+.execution-item span { margin-top: 3px; color: #77899d; font-size: 11px; line-height: 1.45; }
 .execution-state { display: flex; flex-shrink: 0; align-items: center; gap: 5px; }
 .execution-state :deep(.el-button) { margin: 0; }
 
@@ -987,7 +1327,8 @@ function scrollToEvidence(evidenceId: string) {
 .human-card .panel-title { color: #9d4900; }
 
 .human-question,
-.approval-item {
+.decision-box,
+.approval-note {
   border: 1px solid #efc783;
   border-radius: 6px;
   background: #fff;
@@ -996,20 +1337,83 @@ function scrollToEvidence(evidenceId: string) {
 
 .human-question { margin-bottom: 8px; }
 .question-head { gap: 6px; color: #a84f00; }
-.question-title { font-size: 11px; font-weight: 750; }
-.human-question p { margin: 7px 0 9px; color: #674c2e; font-size: 11px; line-height: 1.5; }
+.question-title { font-size: 13px; font-weight: 750; }
+.human-question p { margin: 8px 0 10px; color: #674c2e; font-size: 13px; line-height: 1.6; }
 .question-actions,
-.approval-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.decision-buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .question-actions :deep(.el-button),
-.approval-actions :deep(.el-button) { margin: 0; }
+.decision-buttons :deep(.el-button) { margin: 0; }
 
-.approval-item + .approval-item { margin-top: 8px; }
-.approval-head { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
-.approval-head > div { min-width: 0; }
-.approval-head strong,
-.approval-head span { display: block; }
-.approval-head strong { color: #563819; font-size: 11px; }
-.approval-head span { margin-top: 3px; color: #7d654d; font-size: 10px; line-height: 1.4; }
+.approval-table { overflow: hidden; border: 1px solid #efc783; border-radius: 6px; background: #fff; }
+.approval-table-head,
+.approval-row { display: grid; grid-template-columns: minmax(0, 1fr) 48px 48px; gap: 8px; align-items: center; }
+.approval-table-head { background: #fff6e8; padding: 8px 10px; color: #8a6b47; font-size: 11px; font-weight: 700; }
+.approval-row { min-height: 52px; padding: 7px 10px; cursor: pointer; }
+.approval-row + .approval-row { border-top: 1px solid #f1dfc5; }
+.approval-row:hover { background: #fffaf2; }
+.approval-action { display: flex; min-width: 0; align-items: flex-start; gap: 7px; }
+.approval-action > span { min-width: 0; }
+.approval-action strong,
+.approval-action small { display: block; }
+.approval-action strong { overflow: hidden; color: #563819; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.approval-action small { margin-top: 4px; color: #7d654d; font-size: 11px; line-height: 1.5; }
+.approval-row > b { color: #5c4832; font-size: 12px; text-align: right; }
+.approval-row :deep(.el-checkbox) { height: 18px; }
+
+.approver-state { color: #a45100 !important; font-weight: 700; }
+.approver-state.assigned { color: #35658f !important; }
+
+.approver-assignment {
+  margin-top: 8px;
+  border: 1px solid #efc783;
+  border-radius: 6px;
+  background: #fff;
+  padding: 10px;
+}
+
+.approver-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 9px;
+  align-items: center;
+}
+
+.approver-summary-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 5px;
+  background: #edf4fb;
+  color: #35658f;
+}
+
+.approver-summary-copy { min-width: 0; }
+.approver-summary-copy small,
+.approver-summary-copy strong { display: block; }
+.approver-summary-copy small { color: #8a755f; font-size: 11px; }
+.approver-summary-copy strong { margin-top: 3px; color: #563819; font-size: 13px; }
+.approver-summary :deep(.el-button) { margin: 0; }
+.assignment-editor { margin-top: 10px; border-top: 1px solid #f1dfc5; padding-top: 9px; }
+
+.assignment-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.assignment-controls :deep(.el-select) { width: 100%; }
+.assignment-submit-wrap { display: inline-flex; }
+.assignment-submit-wrap :deep(.el-button) { width: 100%; }
+.decision-hint { margin: 7px 0 0; color: #a45100; font-size: 12px; line-height: 1.5; }
+
+.decision-box { margin-top: 8px; }
+.decision-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.decision-buttons :deep(.el-button) { width: 100%; }
+.evidence-request-button { width: 100%; margin: 7px 0 0 !important; border-color: #ef9b32; color: #b45a00; }
+.approval-note { margin-top: 8px; }
+.approval-note > span { display: block; margin-bottom: 7px; color: #7b6041; font-size: 12px; font-weight: 700; }
 .review-title { margin-top: 12px; }
 
 .review-item {
@@ -1023,10 +1427,22 @@ function scrollToEvidence(evidenceId: string) {
 
 .review-item div strong,
 .review-item div span { display: block; }
-.review-item div strong { color: #5a4229; font-size: 10px; }
-.review-item div span { margin-top: 2px; color: #8a755f; font-size: 9px; }
-.review-item p { grid-column: 2; margin: 0; color: #725d47; font-size: 10px; line-height: 1.4; }
-.human-empty { display: flex; min-height: 88px; align-items: center; justify-content: center; gap: 7px; color: #8c765c; font-size: 11px; }
+.review-item div strong { color: #5a4229; font-size: 12px; }
+.review-item div span { margin-top: 3px; color: #8a755f; font-size: 11px; }
+.review-item p { grid-column: 2; margin: 0; color: #725d47; font-size: 12px; line-height: 1.5; }
+.operator-audit { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; margin-top: 10px; border-top: 1px solid #efdfc7; padding-top: 9px; }
+.operator-audit > div { display: flex; min-width: 0; align-items: center; gap: 7px; }
+.operator-audit > div > span:not(.operator-avatar),
+.operator-audit > div > strong { color: #8a755f; font-size: 11px; }
+.operator-audit span strong { display: block; margin-top: 3px; color: #5a4229; font-size: 12px; }
+.operator-avatar { display: grid; width: 26px; height: 26px; flex: 0 0 26px; place-items: center; border-radius: 50%; background: #6d7f92; color: #fff; }
+.operator-avatar :deep(svg) { width: 13px; }
+.human-empty { display: flex; min-height: 88px; align-items: center; justify-content: center; gap: 7px; color: #8c765c; font-size: 13px; }
+
+.source-card :deep(.el-button),
+.source-card :deep(.el-input__inner),
+.source-card :deep(.el-textarea__inner),
+.source-card :deep(.el-tag) { font-size: 13px; }
 
 .evidence-panel { background: #fbfcfe; }
 .evidence-panel :deep(.el-card__body) { background: #fbfcfe; }
@@ -1073,7 +1489,7 @@ function scrollToEvidence(evidenceId: string) {
       "evidence evidence";
   }
 
-  .decision-column { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: minmax(380px, auto); }
+  .decision-column { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: auto; align-items: start; }
 }
 
 @media (max-width: 1000px) {
@@ -1087,8 +1503,7 @@ function scrollToEvidence(evidenceId: string) {
   .run-card,
   .evidence-panel { min-height: auto; }
   .agent-card :deep(.el-card__body) { height: auto; min-height: 0; overflow: visible; }
-  .decision-column { grid-template-columns: 1fr; grid-template-rows: auto; }
-  .source-card { min-height: 340px; }
+  .decision-column { grid-template-columns: 1fr; grid-auto-rows: auto; }
   .agent-panel-scroll { overflow: visible; }
   .evidence-list { grid-template-columns: 1fr; }
 }

@@ -1,57 +1,192 @@
-<view class="container">
-  <view class="welcome card" wx:if="{{user}}">
-    <view class="welcome-inner">
-      <user-avatar displayName="{{user.displayName}}" avatarUrl="{{user.avatarUrl}}" seed="{{user.id}}" size="96" />
-      <view class="welcome-text">
+<view class="container dashboard-page">
+  <view class="status-card" wx:if="{{user}}">
+    <view class="status-head">
+      <user-avatar displayName="{{user.displayName}}" avatarUrl="{{user.avatarUrl}}" seed="{{user.id}}" size="80" />
+      <view class="identity-copy">
         <text class="greeting">{{greeting}}，{{user.displayName}}</text>
-        <text class="bio">{{user.bio || '欢迎使用电力智能巡检平台'}}</text>
+        <view class="site-line">
+          <view class="pin-icon"></view>
+          <text>{{currentSite ? currentSite.name : '暂无站点信息'}}</text>
+        </view>
+      </view>
+    </view>
+
+    <view class="live-strip">
+      <view class="live-item {{connectionHealthy ? 'healthy' : 'unhealthy'}}">
+        <view class="live-dot"></view>
+        <text>{{connectionLabel}}</text>
+      </view>
+      <view class="live-separator"></view>
+      <text>机器人 {{onlineRobotText}}</text>
+      <view class="live-separator"></view>
+      <text>更新 {{updatedAt}}</text>
+    </view>
+
+    <view class="quick-actions">
+      <button class="quick-button monitor" bindtap="go" data-url="/pages/monitor/index">
+        <text class="quick-icon">监</text>
+        <text>实时监控</text>
+      </button>
+      <button class="quick-button task" bindtap="go" data-url="/pages/tasks/index">
+        <text class="quick-icon">+</text>
+        <text>创建任务</text>
+      </button>
+    </view>
+  </view>
+
+  <view class="load-notice" wx:if="{{loadError}}" bindtap="load">
+    <text>{{loadError}}</text>
+    <text class="retry">重新加载</text>
+  </view>
+
+  <view class="kpi-grid" aria-label="待办指标">
+    <view class="kpi-card tone-{{item.tone}}" wx:for="{{stats}}" wx:key="label" bindtap="go" data-url="{{item.url}}">
+      <view class="kpi-icon"><text>{{item.symbol}}</text></view>
+      <view class="kpi-copy">
+        <text class="kpi-label">{{item.label}}</text>
+        <text class="kpi-value">{{item.value}}</text>
+        <text class="kpi-note">{{item.note}}</text>
+      </view>
+      <text class="chevron">›</text>
+    </view>
+  </view>
+
+  <view class="section-card risk-section">
+    <view class="section-head">
+      <view class="section-title-row">
+        <text class="section-title">待处置风险</text>
+        <text class="count-badge" wx:if="{{riskTotal}}">{{riskTotal}}</text>
+      </view>
+      <view class="section-link" bindtap="go" data-url="/pages/alarms/index">
+        <text>查看全部告警</text><text class="link-arrow">›</text>
+      </view>
+    </view>
+
+    <view class="risk-list" wx:if="{{riskAlarms.length}}">
+      <view class="risk-item" wx:for="{{riskAlarms}}" wx:key="id">
+        <view class="risk-main">
+          <text class="risk-tag {{item.tone}}">{{item.severityLabel}}</text>
+          <view class="risk-copy">
+            <text class="risk-message">{{item.message}}</text>
+            <text class="risk-place">{{item.place}}</text>
+            <text class="risk-duration">持续 {{item.elapsed}}</text>
+          </view>
+          <text class="risk-time">{{item.time}}</text>
+        </view>
+        <view class="risk-actions">
+          <button wx:if="{{canAck}}" class="risk-button plain" catchtap="acknowledgeRisk" data-id="{{item.id}}">确认</button>
+          <button class="risk-button primary" catchtap="go" data-url="/pages/alarms/index">{{isViewer ? '查看' : '处置'}}</button>
+        </view>
+      </view>
+    </view>
+    <view class="empty-state" wx:else>
+      <view class="empty-check">✓</view>
+      <text>当前没有待确认风险</text>
+    </view>
+  </view>
+
+  <view class="section-card execution-section">
+    <view class="section-head compact">
+      <view>
+        <text class="section-title">今日巡检执行</text>
+        <view class="execution-summary">
+          <text class="execution-count">{{execution.completed}}</text>
+          <text> / {{execution.total}} 已完成</text>
+        </view>
+      </view>
+      <view class="execution-rate">{{execution.rate}}%</view>
+    </view>
+    <view class="progress-track">
+      <view class="progress-fill" style="width: {{execution.rate}}%"></view>
+    </view>
+    <view class="execution-breakdown">
+      <view><view class="metric-dot primary"></view><text>进行中</text><text class="metric-value">{{execution.active}}</text></view>
+      <view><view class="metric-dot muted"></view><text>待执行</text><text class="metric-value">{{execution.pending}}</text></view>
+      <view><view class="metric-dot danger"></view><text>异常</text><text class="metric-value">{{execution.abnormal}}</text></view>
+    </view>
+    <view class="asset-strip">
+      <view><text>站点资产</text><text class="asset-value">{{siteSummary.sites}}</text></view>
+      <view><text>巡检路线</text><text class="asset-value">{{siteSummary.routes}}</text></view>
+      <view class="section-link" bindtap="go" data-url="/pages/tasks/index"><text>任务调度</text><text>›</text></view>
+    </view>
+  </view>
+
+  <view class="section-card robot-section">
+    <view class="section-head">
+      <text class="section-title">机器人运行状态</text>
+      <view class="section-link" bindtap="go" data-url="/pages/monitor/index"><text>机器人管理</text><text>›</text></view>
+    </view>
+    <view class="robot-body {{primaryRobot && primaryRobot.abnormal ? 'abnormal' : ''}}" wx:if="{{primaryRobot}}">
+      <view class="robot-avatar"><text>机</text><view class="robot-eye"></view></view>
+      <view class="robot-main">
+        <text class="robot-name">{{primaryRobot.name}}</text>
+        <view class="robot-status {{primaryRobot.abnormal ? 'bad' : 'ok'}}">
+          <view class="status-dot"></view><text>{{primaryRobot.statusLabel}}</text>
+        </view>
+        <view class="robot-task-row"><text>任务</text><text class="robot-task-value">{{primaryRobot.taskLabel}}</text></view>
+        <view class="robot-progress" wx:if="{{primaryRobot.currentTask}}">
+          <view class="robot-progress-track"><view style="width: {{primaryRobot.progress}}%"></view></view>
+          <text>{{primaryRobot.progress}}%</text>
+        </view>
+      </view>
+      <view class="robot-metrics">
+        <view><text>电量</text><text class="robot-metric-value">{{primaryRobot.batteryLabel}}</text></view>
+        <view><text>最后心跳</text><text class="robot-metric-value {{primaryRobot.abnormal ? 'danger-text' : ''}}">{{primaryRobot.heartbeatLabel}}</text></view>
+      </view>
+    </view>
+    <view class="empty-state" wx:else>暂无机器人数据</view>
+  </view>
+
+  <view class="section-card site-section">
+    <view class="section-head site-map-head">
+      <view class="map-title-wrap">
+        <text class="section-title">实时站点地图</text>
+        <text class="site-name">{{currentSite ? currentSite.name : '暂无站点'}}</text>
+      </view>
+      <view class="live-item {{connectionHealthy ? 'healthy' : 'unhealthy'}}"><view class="live-dot"></view><text>{{connectionLabel}}</text></view>
+    </view>
+
+    <view class="site-map-stage" wx:if="{{currentSite}}">
+      <map-view
+        center="{{currentSite.center}}"
+        robotPosition="{{primaryRobot && primaryRobot.position}}"
+        height="340"
+        mapScale="15"
+        showCenterMarker="{{true}}"
+        showScale="{{true}}"
+        overlayText="查看实时地图"
+        bindactiontap="goMap"
+      />
+    </view>
+    <view class="site-map-empty" wx:else>暂无可用站点地图</view>
+
+    <view class="site-summary-strip">
+      <view><text>机器人在线</text><text class="site-metric-value">{{siteSummary.online}}</text></view>
+      <view><text>当前告警</text><text class="site-metric-value danger-value">{{siteSummary.alarms}}</text></view>
+      <view><text>进行中任务</text><text class="site-metric-value">{{siteSummary.activeTasks}}</text></view>
+      <view class="site-update"><text>数据更新</text><text class="site-metric-value">{{updatedAt}}</text></view>
+    </view>
+  </view>
+
+  <view class="section-card analytics-section">
+    <view class="section-head">
+      <view>
+        <text class="section-title">运行分析</text>
+        <text class="section-subtitle">近 7 日告警趋势</text>
+      </view>
+      <view class="trend-summary">
+        <text>累计 {{alarmTrendTotal}} 条</text>
+        <text class="{{alarmTrendDelta > 0 ? 'increase' : ''}}">{{alarmTrendDeltaText}}</text>
+      </view>
+    </view>
+    <view class="mini-chart">
+      <view class="mini-column" wx:for="{{alarmTrendData}}" wx:key="label">
+        <text class="mini-value">{{item.value}}</text>
+        <view class="mini-bar-wrap"><view class="mini-bar" style="height: {{item.height}}%"></view></view>
+        <text class="mini-label">{{item.label}}</text>
       </view>
     </view>
   </view>
 
-  <page-header title="运行总览" description="电力巡检平台运行态势一屏掌握" />
-
-  <view class="stat-grid">
-    <view class="stat-item" wx:for="{{stats}}" wx:key="label">
-      <view class="stat-value">{{item.value}}</view>
-      <view class="stat-label">{{item.label}}</view>
-      <view class="muted trend">{{item.trend}}</view>
-    </view>
-  </view>
-
-  <view class="card chart-row">
-    <view class="chart-half">
-      <view class="card-title">告警趋势（7日）</view>
-      <simple-chart type="line" data="{{alarmChartData}}" />
-    </view>
-    <view class="chart-half">
-      <view class="card-title">任务完成率</view>
-      <simple-chart type="gauge" value="{{completionRate}}" title="完成率" />
-    </view>
-  </view>
-
-  <view class="card" wx:if="{{!isDispatcher && !isViewer}}">
-    <view class="card-title flex-between">
-      <text>今日巡检日程</text>
-      <text class="link" bindtap="go" data-url="/pages/tasks/index">全部</text>
-    </view>
-    <view class="schedule-item" wx:for="{{schedule}}" wx:key="time">
-      <text class="schedule-time">{{item.time}}</text>
-      <text>{{item.text}}</text>
-    </view>
-    <view wx:if="{{!schedule.length}}" class="empty-hint">暂无进行中任务</view>
-  </view>
-
-  <view class="card" wx:if="{{!isDispatcher && !isViewer}}">
-    <view class="card-title flex-between">
-      <text>最新告警</text>
-      <text class="link" bindtap="go" data-url="/pages/alarms/index">全部</text>
-    </view>
-    <view wx:for="{{recentAlarms}}" wx:key="id" class="list-item">
-      <text class="tag tag-{{item.sevType}}">{{item.severityLabel}}</text>
-      <text>{{item.message}}</text>
-    </view>
-    <view wx:if="{{!recentAlarms.length}}" class="empty-hint">暂无告警</view>
-  </view>
-
+  <view class="syncing" wx:if="{{loading}}">运行数据同步中</view>
 </view>

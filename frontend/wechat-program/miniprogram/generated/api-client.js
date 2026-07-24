@@ -16,6 +16,8 @@ const openapiClient = {
   agentActions: {
     action(actionId, query) { return get(buildPath(API_PATHS.agentActionsActionId, { actionId }), query) },
     approve(actionId, body) { return post(buildPath(API_PATHS.agentActionsActionIdApprove, { actionId }), body) },
+    assignApprover(actionId, body) { return post(buildPath(API_PATHS.agentActionsActionIdApproverAssignment, { actionId }), body) },
+    approverCandidates(actionId, query) { return get(buildPath(API_PATHS.agentActionsActionIdApproverCandidates, { actionId }), query) },
     reject(actionId, body) { return post(buildPath(API_PATHS.agentActionsActionIdReject, { actionId }), body) },
     retry(actionId, body) { return post(buildPath(API_PATHS.agentActionsActionIdRetry, { actionId }), body) },
   },

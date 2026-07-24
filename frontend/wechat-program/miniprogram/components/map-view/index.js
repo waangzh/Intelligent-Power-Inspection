@@ -13,17 +13,20 @@ Component({
     editable: { type: Boolean, value: false },
     drawMode: { type: Boolean, value: false },
     height: { type: Number, value: 480 },
+    mapScale: { type: Number, value: 16 },
+    showCenterMarker: { type: Boolean, value: false },
+    showScale: { type: Boolean, value: false },
+    overlayText: { type: String, value: '' },
   },
   data: {
     latitude: DEFAULT_CENTER.lat,
     longitude: DEFAULT_CENTER.lng,
-    scale: 16,
     markers: [],
     polyline: [],
     polygons: [],
   },
   observers: {
-    'center, route, areas, robotPosition, trackPoints, showTrack'() { this.render() },
+    'center, route, areas, robotPosition, trackPoints, showTrack, showCenterMarker'() { this.render() },
   },
   lifetimes: {
     attached() { this.render() },
@@ -36,6 +39,23 @@ Component({
       const robot = this.properties.robotPosition
       const markers = []
       let id = 1
+
+      if (this.properties.showCenterMarker) {
+        markers.push({
+          id: id++,
+          latitude: center.lat,
+          longitude: center.lng,
+          width: 30,
+          height: 30,
+          label: {
+            content: '站',
+            color: '#fff',
+            bgColor: '#1768f2',
+            padding: 6,
+            borderRadius: 15,
+          },
+        })
+      }
 
       if (route && route.checkpoints) {
         route.checkpoints.forEach((cp) => {
@@ -152,6 +172,10 @@ Component({
       const markerId = e.detail.markerId
       const m = this.data.markers.find((x) => x.id === markerId)
       if (m && m.cpId) this.triggerEvent('checkpointselect', { id: m.cpId })
+    },
+
+    onActionTap() {
+      this.triggerEvent('actiontap')
     },
   },
 })
