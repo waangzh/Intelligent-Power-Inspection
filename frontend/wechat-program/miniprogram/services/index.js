@@ -66,12 +66,33 @@ async function fetchAllPages(listFn, extraParams) {
   return items
 }
 
+/** 徽标计数：单次分页请求取 total，避免 refreshBadges 拉全量列表 */
+async function countPageTotal(listFn, extraParams = {}) {
+  const res = await listFn({ ...extraParams, page: 0, size: 1 })
+  if (Array.isArray(res)) {
+    return res.length
+  }
+  if (typeof res?.total === 'number') {
+    return res.total
+  }
+  return Array.isArray(res?.items) ? res.items.length : 0
+}
+
+async function countUnreadNotifications() {
+  return countPageTotal(services.notifications.list, { read: 'false' })
+}
+
+async function countUnackAlarms() {
+  return countPageTotal(services.alarms.list, { acknowledged: 'false' })
+}
+
 // ==================== Auth ====================
 async function login(username, password, remember = true) {
+  const { clearStoredAuth, writeSession } = require('../utils/request')
+  clearStoredAuth()
   const data = await openapiClient.auth.login(username, password, remember)
   const session = enrichSessionPermissions(data)
-  wx.setStorageSync('pi_session', session)
-  markSessionApiBase()
+  writeSession(session)
   return session
 }
 
@@ -262,7 +283,12 @@ async function removeArea(id) {
 
 /** 站点 SLAM 地图资源（yaml + png/pgm，与标注工具 / 机器人共用） */
 async function getSiteSlamMap(siteId) {
-  return services.sites.getSlamMap(siteId)
+  try {
+    return await services.sites.getSlamMap(siteId)
+  } catch (err) {
+    if (err?.statusCode === 404) return null
+    throw err
+  }
 }
 
 async function saveSiteSlamMap(siteId, payload) {
@@ -726,6 +752,11 @@ async function removeDetectionTemplate(id) {
 }
 
 // ==================== Notifications ====================
+async function listNotifications(query = {}) {
+  return services.notifications.list(query)
+}
+
+/** @deprecated 数据量大时会超时；列表页请用 listNotifications 分页 */
 async function getNotifications(userId) {
   return fetchAllPages(services.notifications.list)
 }
@@ -827,6 +858,9 @@ module.exports = {
   addDetectionTemplate,
   removeDetectionTemplate,
   getNotifications,
+  listNotifications,
+  countUnreadNotifications,
+  countUnackAlarms,
   markNotificationRead,
   markAllNotificationsRead,
   removeNotification,

@@ -1,3 +1,15 @@
+.summary {
+  font-size: 24rpx;
+  padding: 0 8rpx 16rpx;
+}
+
+.footer-hint {
+  text-align: center;
+  font-size: 24rpx;
+  color: var(--pi-muted);
+  padding: 24rpx 0 48rpx;
+}
+
 .toolbar { display: flex; justify-content: space-between; align-items: center; }
 .toolbar-right { display: flex; gap: 24rpx; }
 .filter-btn, .link { color: var(--pi-primary); font-size: 26rpx; }

@@ -50,17 +50,27 @@ App({
     if (!session) return
     const { persistSessionUser } = require('./utils/session-user')
     persistSessionUser(session.user, session.permissions)
-    const { ensureSessionFresh } = require('./utils/request')
+    const { ensureSessionFresh, hasUsableSession } = require('./utils/request')
     ensureSessionFresh()
-      .then(() => api.refreshMe())
+      .then(() => {
+        if (!api.getSession()?.token) {
+          this.clearUser({ redirect: true })
+          return null
+        }
+        if (!hasUsableSession()) {
+          this.clearUser({ redirect: true })
+          return null
+        }
+        return api.refreshMe()
+      })
       .then((fresh) => {
+        if (fresh === null) return
         if (fresh) {
           this.applySession(fresh, { reloadPages: false, relaunch: true })
-        } else if (api.getSession()) {
+        } else if (api.getSession() && hasUsableSession()) {
           this.refreshBadges()
           this.scheduleEnterMainApp()
-        }
-        if (!api.getSession()) {
+        } else {
           this.clearUser({ redirect: true })
         }
       })
@@ -166,25 +176,37 @@ App({
     }
   },
 
-  async refreshBadges() {
+  refreshBadges() {
+    if (this._refreshBadgesPromise) return this._refreshBadgesPromise
+    this._refreshBadgesPromise = this._refreshBadgesImpl().finally(() => {
+      this._refreshBadgesPromise = null
+    })
+    return this._refreshBadgesPromise
+  },
+
+  async _refreshBadgesImpl() {
     const user = this.globalData.user
-    if (!user) {
+    const session = api.getSession()
+    if (!user || !session?.token) {
       this.clearTabBarBadges()
       return
     }
     const shouldLoadWorkOrders = canViewWorkOrders(user.role, this.globalData.permissions)
     const needAlarms = user.role !== 'DISPATCHER'
     try {
-      const [ntf, alarms, orders] = await Promise.all([
-        api.getNotifications(user.id),
-        needAlarms ? api.getAlarms() : Promise.resolve([]),
+      const [unreadNotifications, unackAlarms, orders] = await Promise.all([
+        api.countUnreadNotifications(),
+        needAlarms ? api.countUnackAlarms() : Promise.resolve(0),
         shouldLoadWorkOrders ? api.getWorkOrders() : Promise.resolve([]),
       ])
-      this.globalData.unreadNotifications = ntf.filter((n) => !n.read).length
-      this.globalData.unackAlarms = alarms.filter((a) => !a.acknowledged).length
+      if (!this.globalData.user || !api.getSession()?.token) return
+      this.globalData.unreadNotifications = unreadNotifications
+      this.globalData.unackAlarms = unackAlarms
       this.globalData.pendingWorkOrders = countWorkOrderBadge(orders, user, this.globalData.permissions)
       this.syncAllTabBarBadges()
     } catch (e) {
+      const msg = e?.message || ''
+      if (msg.includes('登录已过期')) return
       console.warn('refreshBadges', e)
     }
   },
@@ -243,11 +265,42 @@ App({
   },
 
   handleSessionExpired() {
-    this.clearUser({ redirect: true })
+    this.clearUser({ redirect: true, forceRedirect: true })
+  },
+
+  redirectToLogin(redirectUrl) {
+    const base = '/pages/auth/login/index'
+    const url = redirectUrl
+      ? `${base}?redirect=${encodeURIComponent(redirectUrl)}`
+      : base
+    wx.redirectTo({ url })
+  },
+
+  async ensureAuthReady(redirectUrl) {
+    this.syncSessionFromStorage()
+    const session = api.getSession()
+    if (!session?.token || !this.globalData.user) {
+      this.clearUser({ redirect: false })
+      this.redirectToLogin(redirectUrl)
+      return false
+    }
+    const { ensureSessionFresh, hasUsableSession } = require('./utils/request')
+    await ensureSessionFresh()
+    const current = api.getSession()
+    if (!current?.token || !hasUsableSession()) {
+      this.clearUser({ redirect: false })
+      this.redirectToLogin(redirectUrl)
+      return false
+    }
+    return true
   },
 
   clearUser(options = {}) {
     const wasLoggedIn = !!this.globalData.user
+    if (wasLoggedIn || options.clearStorage) {
+      const { clearStoredAuth } = require('./utils/request')
+      clearStoredAuth()
+    }
     this.globalData.user = null
     this.globalData.permissions = []
     this.globalData.unreadNotifications = 0
@@ -257,11 +310,11 @@ App({
     this.clearTabBarBadges()
     const tabBar = this.globalData.tabBarComponent
     if (tabBar && typeof tabBar.initTabBar === 'function') tabBar.initTabBar()
-    if (options.redirect !== false && wasLoggedIn) {
+    if (options.redirect !== false && (wasLoggedIn || options.forceRedirect)) {
       const pages = getCurrentPages()
       const route = pages[pages.length - 1]?.route || ''
       if (route && !route.startsWith('pages/auth/')) {
-        wx.redirectTo({ url: '/pages/auth/login/index' })
+        this.redirectToLogin(options.redirectUrl)
       }
     }
   },
@@ -276,9 +329,10 @@ App({
 
   requireAuth(redirectUrl) {
     this.syncSessionFromStorage()
-    if (!this.globalData.user) {
-      const url = redirectUrl ? `/pages/auth/login/index?redirect=${encodeURIComponent(redirectUrl)}` : '/pages/auth/login/index'
-      wx.redirectTo({ url })
+    const session = api.getSession()
+    if (!session?.token || !this.globalData.user) {
+      this.clearUser({ redirect: false })
+      this.redirectToLogin(redirectUrl)
       return false
     }
     return true

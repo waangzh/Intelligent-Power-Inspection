@@ -1,39 +1,30 @@
 <view class="container">
-  <page-header title="实时监控" description="机器人 GPS 位置、巡检路线与 Bridge 遥测（数据来自后端 API）" />
+  <page-header title="实时监控" description="2D 建图：规划路线 + 机器人 map 位姿（与 Web 路线规划一致）" />
 
   <view wx:if="{{loadError}}" class="empty-hint card">{{loadError}}</view>
 
   <view class="card">
     <view class="card-title map-head">
-      <text>地图实时追踪 · {{selected.name || '巡检机器人'}}</text>
-      <text wx:if="{{canViewTrack && trackPoints.length}}" class="track-toggle" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
+      <text>地图追踪 · {{selected.name || '巡检机器人'}}</text>
+      <text class="link" bindtap="recenterMap">居中</text>
     </view>
-    <view wx:if="{{canViewLocation}}" class="gps-meta">
-      <text class="tag tag-{{locationSummary.modeLabel === '实时 GPS' ? 'success' : (locationSummary.modeLabel === 'GPS 接口未部署' ? 'warning' : 'warning')}}">{{locationSummary.modeLabel}}</text>
-      <text class="gps-meta-text" wx:if="{{locationSummary.fixLabel !== '-'}}">{{locationSummary.fixLabel}}</text>
-      <text class="gps-meta-text muted" wx:if="{{locationSummary.meta}}">{{locationSummary.meta}}</text>
-      <text class="gps-meta-text muted" wx:if="{{routeReference && activeRoute}}">参考路线：{{activeRoute.name}}</text>
+    <view class="map-status" wx:if="{{selected}}">
+      <text class="tag tag-{{bridgeOnline ? 'success' : 'warning'}}">Bridge {{bridgeOnline ? '在线' : '离线'}}</text>
+      <text class="tag tag-info">{{patrolLabel}}</text>
+      <text wx:if="{{displayRoute}}" class="muted map-route-name">{{displayRoute.name}}</text>
+      <text wx:if="{{poseTrack.length > 1}}" class="link track-toggle" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
     </view>
-    <map-view
-      center="{{mapCenter}}"
-      route="{{activeRoute}}"
-      robotPosition="{{robotPos}}"
-      trackPoints="{{trackPoints}}"
-      showTrack="{{showTrack}}"
+    <text wx:if="{{poseLabel}}" class="muted pose-label">{{poseLabel}}</text>
+    <ros-slam-map
+      wx:if="{{selected}}"
+      id="rosSlamMap"
+      route="{{displayRoute}}"
+      site-id="{{siteId}}"
+      robot-position="{{robotPos}}"
+      track-points="{{poseTrack}}"
+      show-track="{{showTrack}}"
+      height="560"
     />
-    <view class="map-legend">
-      <text class="legend-item"><text class="legend-line route" />规划路线</text>
-      <text class="legend-item"><text class="legend-line track" />实际路线</text>
-    </view>
-  </view>
-
-  <view class="card video-card">
-    <view class="card-title">模拟视频画面</view>
-    <view class="video-placeholder video-placeholder-empty">
-      <text class="video-hint">{{videoHint}}</text>
-      <text class="video-sub" wx:if="{{selected}}">平台状态：{{selected.statusLabel}}</text>
-    </view>
-    <view class="video-overlay" wx:if="{{bridgeOnline && selected}}">LIVE · 前视相机 · {{selected.name}}</view>
   </view>
 
   <view class="card" wx:if="{{selected}}">
@@ -44,7 +35,6 @@
       <view class="telemetry-item"><text class="telemetry-value">{{selected.firmware || '-'}}</text><text class="telemetry-label">固件</text></view>
       <view class="telemetry-item"><text class="telemetry-value">{{selected.currentTaskName}}</text><text class="telemetry-label">当前任务</text></view>
     </view>
-    <view class="muted">序列号 {{selected.serialNo}} · 当前任务 {{selected.currentTaskName}}</view>
   </view>
 
   <view class="card" wx:if="{{robots.length}}">

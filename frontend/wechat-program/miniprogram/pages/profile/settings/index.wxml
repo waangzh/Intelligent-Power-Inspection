@@ -31,7 +31,7 @@
     <view class="setting-row">
       <view class="setting-main">
         <text class="setting-label">默认显示实际路线</text>
-        <text class="hint">监控/任务详情地图默认展示绿色实际路线</text>
+        <text class="hint">监控/任务详情 ROS 地图默认展示 Bridge 位姿轨迹（绿色）</text>
       </view>
       <switch checked="{{uiPrefs.showGpsTrack}}" data-key="showGpsTrack" bindchange="onUiSwitch" color="#1768f2" />
     </view>

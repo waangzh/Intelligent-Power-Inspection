@@ -45,7 +45,28 @@
     <view class="info-row"><text class="muted">机器人</text><text>{{activeRobotName}}</text></view>
     <progress percent="{{activeTask.progress}}" stroke-width="8" activeColor="#1768f2" />
     <view class="voice-hint" wx:if="{{activeTask.status==='RUNNING'}}">🎙 行进中持续检测人员/安全帽/障碍物/火源；到点播报「已到达指定位置，开始检查」</view>
-    <map-view wx:if="{{activeRoute}}" center="{{mapCenter}}" route="{{activeRoute}}" robotPosition="{{robotPos}}" />
+    <view wx:if="{{activeRoute}}" class="map-block">
+      <view class="map-head">
+        <text class="muted map-subtitle">2D 建图 · 规划路线与机器人定位</text>
+        <view class="map-toolbar">
+          <text class="link" bindtap="recenterMap">居中</text>
+          <text wx:if="{{poseTrack.length > 1}}" class="link" bindtap="toggleTrack">{{showTrack ? '隐藏实际路线' : '显示实际路线'}}</text>
+        </view>
+      </view>
+      <view class="map-status">
+        <text class="tag tag-{{bridgeOnline ? 'success' : 'warning'}}">Bridge {{bridgeOnline ? '在线' : '离线'}}</text>
+        <text wx:if="{{poseLabel}}" class="muted pose-label">{{poseLabel}}</text>
+      </view>
+      <ros-slam-map
+        id="activeRosMap"
+        route="{{activeRoute}}"
+        site-id="{{siteId}}"
+        robot-position="{{robotPos}}"
+        track-points="{{poseTrack}}"
+        show-track="{{showTrack}}"
+        height="520"
+      />
+    </view>
     <view class="task-actions">
       <button wx:if="{{canLaunch && activeTask.showLaunch}}" size="mini" type="primary" catchtap="launch" data-id="{{activeTask.id}}">{{activeTask.launchLabel}}</button>
       <button wx:if="{{canControl && activeTask.status==='RUNNING'}}" size="mini" catchtap="pause" data-id="{{activeTask.id}}">暂停</button>

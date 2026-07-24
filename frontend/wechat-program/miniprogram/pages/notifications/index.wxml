@@ -11,7 +11,11 @@
     </view>
   </view>
 
-  <view class="card ntf-item {{item.read ? '' : 'unread'}}" wx:for="{{filtered}}" wx:key="id" bindtap="openItem" data-id="{{item.id}}">
+  <view wx:if="{{total > 0}}" class="summary muted">共 {{totalLabel}} 条{{unreadOnly ? '未读' : ''}}消息</view>
+
+  <view wx:if="{{loading && !list.length}}" class="empty-hint">加载中…</view>
+
+  <view class="card ntf-item {{item.read ? '' : 'unread'}}" wx:for="{{list}}" wx:key="id" bindtap="openItem" data-id="{{item.id}}">
     <view class="flex-between">
       <text class="tag tag-primary">{{item.typeLabel}}</text>
       <text class="muted">{{item.time}}</text>
@@ -23,7 +27,11 @@
       <text class="link danger" catchtap="remove" data-id="{{item.id}}">删除</text>
     </view>
   </view>
-  <view wx:if="{{!filtered.length}}" class="empty-hint">暂无消息</view>
+
+  <view wx:if="{{!loading && !list.length}}" class="empty-hint">暂无消息</view>
+  <view wx:if="{{loadingMore}}" class="footer-hint">加载更多…</view>
+  <view wx:elif="{{list.length && !hasMore}}" class="footer-hint muted">已加载全部</view>
+  <view wx:elif="{{list.length && hasMore}}" class="footer-hint muted">上拉加载更多</view>
 
   <view class="modal-mask" wx:if="{{showDetail && detail}}" bindtap="closeDetail">
     <view class="detail-sheet" catchtap="stop">

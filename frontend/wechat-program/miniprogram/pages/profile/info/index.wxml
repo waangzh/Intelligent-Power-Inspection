@@ -49,7 +49,7 @@
   <view class="card quick-entry" bindtap="goNotifications">
     <view class="flex-between">
       <text>消息中心</text>
-      <text wx:if="{{unreadNotifications}}" class="tag tag-danger">{{unreadNotifications}} 条未读</text>
+      <text wx:if="{{unreadLabel}}" class="tag tag-danger">{{unreadLabel}}</text>
       <text wx:else class="muted">暂无未读</text>
     </view>
   </view>

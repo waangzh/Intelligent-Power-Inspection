@@ -4,6 +4,7 @@ const { syncTabBar, openPage, refreshTabBarBadges } = require('../../../utils/ta
 const { ROLE_LABELS } = require('../../../utils/constants')
 const { hasPermission } = require('../../../utils/permission')
 const { formatDateTimeShort } = require('../../../utils/date-time')
+const { formatBadgeCount } = require('../../../utils/badge-count')
 
 const AVATAR_MAX_SIZE = 2 * 1024 * 1024
 
@@ -17,6 +18,7 @@ Page({
     editing: false,
     createdLabel: '',
     unreadNotifications: 0,
+    unreadLabel: '',
   },
 
   onShow() {
@@ -33,6 +35,9 @@ Page({
       avatarPreview: user.avatarUrl || '',
       createdLabel: formatDateTimeShort(user.createdAt),
       unreadNotifications: app.globalData.unreadNotifications,
+      unreadLabel: app.globalData.unreadNotifications
+        ? `${formatBadgeCount(app.globalData.unreadNotifications)} 条未读`
+        : '',
       profileMenu: profileMenuItems.filter((item) => !item.permission || hasPermission(permissions, item.permission)),
     })
     if (user?.role === 'DISPATCHER' || user?.role === 'ADMIN') {
@@ -125,7 +130,10 @@ Page({
   },
 
   goNotifications() {
-    wx.navigateTo({ url: '/pages/notifications/index' })
+    const app = getApp()
+    app.ensureAuthReady('/pages/notifications/index').then((ready) => {
+      if (ready) wx.navigateTo({ url: '/pages/notifications/index' })
+    })
   },
 
   logout() {

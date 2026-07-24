@@ -3,6 +3,9 @@ const { parseMapYaml } = require('./parse-map-yaml')
 const { pgmPathToTempPng, writeBase64Png, ensureSlamMapDir } = require('./pgm-to-image')
 
 const cache = {}
+let siteSlamIndex = null
+let siteSlamIndexAt = 0
+const SITE_SLAM_INDEX_TTL_MS = 60_000
 
 function fetchText(url) {
   if (/^https?:\/\//i.test(url)) {
@@ -77,12 +80,38 @@ function buildMeta(yamlMeta, yamlText, yamlUrl, image, source) {
   }
 }
 
+async function getSiteSlamIndex() {
+  const now = Date.now()
+  if (siteSlamIndex && now - siteSlamIndexAt < SITE_SLAM_INDEX_TTL_MS) {
+    return siteSlamIndex
+  }
+  try {
+    const maps = await api.listSiteSlamMaps()
+    siteSlamIndex = new Set((maps || []).map((item) => String(item.siteId || item.id || '')))
+    siteSlamIndexAt = now
+    return siteSlamIndex
+  } catch {
+    siteSlamIndex = new Set()
+    siteSlamIndexAt = now
+    return siteSlamIndex
+  }
+}
+
+async function siteHasSlamMap(siteId) {
+  const id = siteId || 'site_001'
+  const index = await getSiteSlamIndex()
+  return index.has(id)
+}
+
 /** 按站点拉 yaml + png/pgm，解析 yaml、渲染栅格（与 route_map_tool / 机器人共用资源） */
 async function loadSlamMapForSite(siteId) {
   const id = siteId || 'site_001'
   if (cache[id]) return cache[id]
 
   const assets = await api.getSiteSlamMap(id)
+  if (!assets) {
+    throw new Error('站点未上传 SLAM 地图')
+  }
   let yamlText
   if (assets.yamlText) {
     yamlText = assets.yamlText
@@ -111,6 +140,17 @@ async function loadSlamMapForSite(siteId) {
   return meta
 }
 
+/** 仅当站点已上传 SLAM 地图时才请求详情，避免无意义的 404 */
+async function loadSlamMapForSiteIfExists(siteId) {
+  const id = siteId || 'site_001'
+  if (!(await siteHasSlamMap(id))) return null
+  try {
+    return await loadSlamMapForSite(id)
+  } catch {
+    return null
+  }
+}
+
 /** 从聊天记录等本地临时路径组装 SLAM 地图（yaml 文本 + png/pgm 路径） */
 async function buildSlamMapFromLocal(yamlText, imagePath, imageName) {
   const yamlMeta = parseMapYaml(yamlText)
@@ -122,6 +162,15 @@ async function buildSlamMapFromLocal(yamlText, imagePath, imageName) {
 function clearSlamMapCache(siteId) {
   if (siteId) delete cache[siteId]
   else Object.keys(cache).forEach((key) => delete cache[key])
+  siteSlamIndex = null
+  siteSlamIndexAt = 0
 }
 
-module.exports = { loadSlamMapForSite, buildSlamMapFromLocal, clearSlamMapCache, parseMapYaml }
+module.exports = {
+  loadSlamMapForSite,
+  loadSlamMapForSiteIfExists,
+  siteHasSlamMap,
+  buildSlamMapFromLocal,
+  clearSlamMapCache,
+  parseMapYaml,
+}
