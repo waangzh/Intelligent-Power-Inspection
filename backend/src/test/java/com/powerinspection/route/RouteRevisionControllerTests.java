@@ -227,6 +227,15 @@ class RouteRevisionControllerTests {
             .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     String revisionId = objectMapper.readTree(first).path("data").path("id").asText();
 
+    String viewerToken = login("viewer", "View@123");
+    mockMvc
+        .perform(
+            get("/api/v1/route-revisions/{id}", revisionId)
+                .header("Authorization", bearer(viewerToken)))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.data.id").value(revisionId))
+        .andExpect(jsonPath("$.data.revisionNo").value(1));
+
     mockMvc
         .perform(
             post("/api/v1/routes/{id}/revisions", routeId).header("Authorization", bearer(token)))

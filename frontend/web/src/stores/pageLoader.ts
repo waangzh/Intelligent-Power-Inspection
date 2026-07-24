@@ -54,9 +54,10 @@ export async function loadRouteData(routeName: unknown, params: Record<string, u
       useRobotStore().loadOne(task.robotId),
       useSiteStore().loadOne(route.siteId),
       useAlarmStore().load({ taskId: task.id }),
+      useDetectionStore().loadImages({ taskId: task.id, size: 100 }),
       useDetectionStore().loadRuns({ taskId: task.id, size: 100 }),
     ])
-    realtime.push('task', 'taskEvent', 'robot', 'alarm')
+    realtime.push('task', 'robot', 'alarm')
   }
 
   await Promise.allSettled(loaders)

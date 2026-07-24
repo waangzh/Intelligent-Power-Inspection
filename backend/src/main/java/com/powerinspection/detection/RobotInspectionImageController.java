@@ -59,7 +59,7 @@ public class RobotInspectionImageController {
       @RequestParam(required = false) String capturedFrom,
       @RequestParam(required = false) String capturedTo,
       HttpServletRequest request) {
-    permissionService.require(currentUser.get(), Permission.DETECTION_MANAGE);
+    permissionService.requireAny(currentUser.get(), Permission.DETECTION_MANAGE, Permission.TASK_VIEW);
     Page<RobotInspectionImageEntity> result = service.search(page, size, taskId, checkpointId, robotId, capturedFrom, capturedTo);
     var items = result.getContent().stream().map(item -> service.view(item, publicBase(request))).toList();
     return ApiResponse.ok(new PageResult<>(items, result.getTotalElements(), result.getNumber(), result.getSize(), result.hasNext(), null));
@@ -67,7 +67,7 @@ public class RobotInspectionImageController {
 
   @GetMapping("/{id}")
   public ApiResponse<Map<String, Object>> get(@PathVariable String id, HttpServletRequest request) {
-    permissionService.require(currentUser.get(), Permission.DETECTION_MANAGE);
+    permissionService.requireAny(currentUser.get(), Permission.DETECTION_MANAGE, Permission.TASK_VIEW);
     return ApiResponse.ok(service.view(service.get(id), publicBase(request)));
   }
 

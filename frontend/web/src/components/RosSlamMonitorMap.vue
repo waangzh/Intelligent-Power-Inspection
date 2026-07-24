@@ -2,7 +2,7 @@
   <div
     ref="wrapRef"
     class="ros-monitor-map"
-    :class="{ dragging: pointerState.active }"
+    :class="{ dragging: pointerState.active, compact }"
     @wheel.prevent="onWheel"
     @pointerdown="onPointerDown"
     @pointermove="onPointerMove"
@@ -19,7 +19,7 @@
       <small>请先为当前路线关联已审核的 ROS 栅格地图</small>
     </div>
 
-    <div v-if="mapReady" class="map-legend" aria-label="地图图例">
+    <div v-if="mapReady && !compact" class="map-legend" aria-label="地图图例">
       <strong>图例</strong>
       <span><i class="robot-symbol" />机器人位置及朝向</span>
       <span><i class="line completed" />已完成路线</span>
@@ -29,7 +29,7 @@
       <span><i class="zone" />禁行区</span>
     </div>
 
-    <div v-if="mapReady" class="map-scale">滚轮缩放 · 拖拽平移</div>
+    <div v-if="mapReady && !compact" class="map-scale">滚轮缩放 · 拖拽平移</div>
   </div>
 </template>
 
@@ -55,6 +55,7 @@ const props = withDefaults(defineProps<{
   activeTargetId?: string | null
   alarmCheckpointIds?: string[]
   routeAbnormal?: boolean
+  compact?: boolean
 }>(), {
   route: null,
   robotPosition: null,
@@ -62,6 +63,7 @@ const props = withDefaults(defineProps<{
   activeTargetId: null,
   alarmCheckpointIds: () => [],
   routeAbnormal: false,
+  compact: false,
 })
 
 const wrapRef = ref<HTMLElement | null>(null)
@@ -81,7 +83,7 @@ function fitToScreen() {
   const wrap = wrapRef.value
   if (!wrap || !map.width || !map.height) return
   const rect = wrap.getBoundingClientRect()
-  const padding = 42
+  const padding = props.compact ? 18 : 42
   const scaleX = (rect.width - padding * 2) / map.width
   const scaleY = (rect.height - padding * 2) / map.height
   view.scale = Math.min(scaleX, scaleY, 5)
@@ -249,15 +251,22 @@ function drawRoute(ctx: CanvasRenderingContext2D, doc: RouteExecutorDocument) {
     }
   }
 
-  drawWaypoint(ctx, start.x, start.y, 'start', 'S')
+  drawWaypoint(ctx, start.x, start.y, 'start', 'S', '起点')
   targets.forEach((target, index) => {
     const isEnd = index === targets.length - 1
-    drawWaypoint(ctx, target.pose.x, target.pose.y, isEnd ? 'end' : 'target', isEnd ? 'E' : String(index + 1))
+    drawWaypoint(ctx, target.pose.x, target.pose.y, isEnd ? 'end' : 'target', String(index + 1), target.name)
     if (props.alarmCheckpointIds.includes(target.id)) drawAlarm(ctx, target.pose.x, target.pose.y)
   })
 }
 
-function drawWaypoint(ctx: CanvasRenderingContext2D, x: number, y: number, kind: 'start' | 'target' | 'end', label: string) {
+function drawWaypoint(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'start' | 'target' | 'end',
+  label: string,
+  name: string,
+) {
   const point = mapToPixel(map, x, y)
   const colors = { start: '#2da76f', target: '#2f80ed', end: '#f04438' }
   ctx.save()
@@ -273,6 +282,16 @@ function drawWaypoint(ctx: CanvasRenderingContext2D, x: number, y: number, kind:
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
   ctx.fillText(label, point.x, point.y + 0.25 / view.scale)
+  if (props.compact) {
+    const displayName = name.length > 12 ? `${name.slice(0, 12)}…` : name
+    ctx.font = `600 ${11 / view.scale}px "Segoe UI", sans-serif`
+    ctx.textAlign = 'left'
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)'
+    ctx.lineWidth = 3 / view.scale
+    ctx.strokeText(displayName, point.x + 12 / view.scale, point.y)
+    ctx.fillStyle = '#23466f'
+    ctx.fillText(displayName, point.x + 12 / view.scale, point.y)
+  }
   ctx.restore()
 }
 
@@ -413,7 +432,7 @@ function resizeCanvas() {
 
 watch(() => props.route, route => void loadMapFromRoute(route), { immediate: true, deep: true })
 watch(
-  () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal],
+  () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal, props.compact],
   draw,
   { deep: true },
 )
@@ -445,6 +464,7 @@ defineExpose({ recenter })
 }
 
 .ros-monitor-map.dragging { cursor: grabbing; }
+.ros-monitor-map.compact { min-height: 0; }
 
 canvas {
   display: block;
