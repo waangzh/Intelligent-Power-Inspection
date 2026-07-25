@@ -87,6 +87,24 @@ def load_image(image_url: str):
     return Image.open(Path(image_url)).convert("RGB")
 
 
+def configure_image_token_limit(processor, image_token_limit: int) -> bool:
+    image_processor = getattr(processor, "image_processor", None)
+    if image_processor is None or not hasattr(image_processor, "in_token_limit"):
+        logger.warning(
+            "LocateAnything processor does not expose image_processor.in_token_limit; requested=%s",
+            image_token_limit,
+        )
+        return False
+    original_image_token_limit = image_processor.in_token_limit
+    image_processor.in_token_limit = image_token_limit
+    logger.info(
+        "LocateAnything image token limit original=%s effective=%s",
+        original_image_token_limit,
+        image_processor.in_token_limit,
+    )
+    return True
+
+
 def safe_filename(value: str) -> str:
     safe_value = SAFE_FILENAME_PATTERN.sub("_", value or "image").strip("._")
     return safe_value or "image"
@@ -140,12 +158,12 @@ def label_box(draw, text: str, font, anchor_x: int, anchor_y: int, image_width: 
     return result
 
 
-def save_combined_annotated_image(image_url: str, findings: list[dict], request_id: str) -> str | None:
+def save_combined_annotated_image(source_image, findings: list[dict], request_id: str) -> str | None:
     from PIL import ImageDraw
 
     if not findings:
         return None
-    image = load_image(image_url)
+    image = source_image.copy()
     draw = ImageDraw.Draw(image)
     stroke_width = max(3, round(min(image.width, image.height) / 200))
     font, supports_chinese = annotation_font(max(14, round(min(image.width, image.height) / 35)))
@@ -202,6 +220,7 @@ class LocateAnythingWorker:
 
         self.tokenizer = AutoTokenizer.from_pretrained(model_path, trust_remote_code=True)
         self.processor = AutoProcessor.from_pretrained(model_path, trust_remote_code=True)
+        configure_image_token_limit(self.processor, settings.image_token_limit)
         self.model = AutoModel.from_pretrained(
             model_path,
             trust_remote_code=True,
@@ -212,10 +231,8 @@ class LocateAnythingWorker:
             self.model.generation_config.use_cache = True
         self.model.eval()
 
-    def generate(self, image_url: str, prompt: str, generation_mode: str = "hybrid") -> str:
+    def generate(self, image, prompt: str, generation_mode: str = "hybrid") -> str:
         started_at = time.perf_counter()
-        image = self._load_image(image_url)
-        logger.info("LocateAnything image loaded url=%s size=%sx%s prompt=%s generationMode=%s", image_url, image.width, image.height, prompt, generation_mode)
         question = (
             "Locate a single instance in the image that matches this inspection target: "
             f"{prompt}. Return the result as <box><x1><y1><x2><y2></box> or <box>none</box>."
@@ -274,9 +291,6 @@ class LocateAnythingWorker:
             return str(answer).strip()
         return str(output).strip()
 
-    def _load_image(self, image_url: str):
-        return load_image(image_url)
-
     def _dtype(self, name: str):
         normalized = (name or "").lower()
         if normalized in {"auto", ""}:
@@ -301,9 +315,18 @@ class LocateAnythingRunner:
     def locate_checkpoint(self, request: LocateCheckpointRequest) -> tuple[list[LocateFinding], str | None]:
         parsed_findings: list[dict] = []
         self.warnings = []
+        image_load_started_at = time.perf_counter()
+        image = load_image(request.imageUrl)
+        logger.info(
+            "LocateAnything request image loaded url=%s size=%sx%s elapsedMs=%s",
+            request.imageUrl,
+            image.width,
+            image.height,
+            round((time.perf_counter() - image_load_started_at) * 1000),
+        )
         for detection in request.detections:
             prompt = detection.prompt or detection.type
-            answer = self._predict(request.imageUrl, prompt, request.generationMode)
+            answer = self._predict(image, prompt, request.generationMode)
             parsed = parse_answer(answer, request.imageWidth, request.imageHeight)
             logger.info("LocateAnything result type=%s prompt=%s outputType=%s rawAnswer=%s", detection.type, prompt, parsed["outputType"], answer)
             if parsed["outputType"] == "none":
@@ -325,7 +348,7 @@ class LocateAnythingRunner:
         result_image_url = None
         if parsed_findings:
             try:
-                result_image_url = save_combined_annotated_image(request.imageUrl, parsed_findings, request.requestId)
+                result_image_url = save_combined_annotated_image(image, parsed_findings, request.requestId)
             except Exception as exc:
                 logger.warning(
                     "LocateAnything combined annotated image save failed requestId=%s error=%s",
@@ -353,8 +376,8 @@ class LocateAnythingRunner:
         ]
         return findings, result_image_url
 
-    def _predict(self, image_url: str, prompt: str, generation_mode: str) -> str:
-        return self._worker().generate(image_url, prompt, generation_mode)
+    def _predict(self, image, prompt: str, generation_mode: str) -> str:
+        return self._worker().generate(image, prompt, generation_mode)
 
     def load_model(self) -> None:
         if self.worker is not None:

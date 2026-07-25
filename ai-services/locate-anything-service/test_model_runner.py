@@ -2,14 +2,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
-from PIL import Image
+from PIL import Image, ImageFont
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from common.schemas import DetectionPrompt, LocateCheckpointRequest
+import model_runner
 from model_runner import LocateAnythingRunner, save_combined_annotated_image
 
 
@@ -36,10 +38,11 @@ class CombinedAnnotationTests(unittest.TestCase):
                 },
             ]
 
+            source_image = Image.open(source).convert("RGB")
             with patch("model_runner.settings.annotated_output_dir", str(output)), patch(
                 "model_runner.settings.annotated_base_url", "http://127.0.0.1:9001/files/annotated"
-            ):
-                image_url = save_combined_annotated_image(str(source), findings, "request/001")
+            ), patch("model_runner.annotation_font", return_value=(ImageFont.load_default(), False)):
+                image_url = save_combined_annotated_image(source_image, findings, "request/001")
 
             self.assertEqual(
                 image_url,
@@ -50,6 +53,8 @@ class CombinedAnnotationTests(unittest.TestCase):
             with Image.open(result) as annotated:
                 self.assertNotEqual(annotated.getpixel((40, 30)), (255, 255, 255))
                 self.assertNotEqual(annotated.getpixel((240, 150)), (255, 255, 255))
+            self.assertEqual(source_image.getpixel((40, 30)), (255, 255, 255))
+            source_image.close()
 
     def test_empty_findings_do_not_create_an_annotated_image(self):
         self.assertIsNone(save_combined_annotated_image("unused.jpg", [], "request_002"))
@@ -68,8 +73,11 @@ class CombinedAnnotationTests(unittest.TestCase):
         )
         answers = ["<box><100><100><300><300></box>", "<box><600><500><900><900></box>"]
         combined_url = "http://127.0.0.1:9001/files/annotated/request_003_annotated.jpg"
+        source_image = Image.new("RGB", (400, 300), "white")
 
-        with patch.object(runner, "_predict", side_effect=answers), patch(
+        with patch("model_runner.load_image", return_value=source_image) as load_image_mock, patch.object(
+            runner, "_predict", side_effect=answers
+        ) as predict, patch(
             "model_runner.save_combined_annotated_image", return_value=combined_url
         ) as save_image:
             findings, result_image_url = runner.locate_checkpoint(request)
@@ -78,7 +86,31 @@ class CombinedAnnotationTests(unittest.TestCase):
         self.assertEqual([finding.itemId for finding in findings], ["switch_main", "meter_main"])
         self.assertEqual([finding.label for finding in findings], ["刀闸开关", "压力表"])
         self.assertEqual([finding.imageUrl for finding in findings], [combined_url, combined_url])
-        save_image.assert_called_once()
+        load_image_mock.assert_called_once_with("source.jpg")
+        self.assertEqual(predict.call_count, 2)
+        self.assertTrue(all(call.args[0] is source_image for call in predict.call_args_list))
+        self.assertIs(save_image.call_args.args[0], source_image)
+
+
+class ImageTokenLimitTests(unittest.TestCase):
+    def test_configures_supported_image_processor(self):
+        self.assertTrue(hasattr(model_runner, "configure_image_token_limit"))
+        image_processor = SimpleNamespace(in_token_limit=8192)
+        processor = SimpleNamespace(image_processor=image_processor)
+
+        configured = model_runner.configure_image_token_limit(processor, 4096)
+
+        self.assertTrue(configured)
+        self.assertEqual(image_processor.in_token_limit, 4096)
+
+    def test_missing_image_token_limit_only_logs_warning(self):
+        self.assertTrue(hasattr(model_runner, "configure_image_token_limit"))
+        processor = SimpleNamespace(image_processor=SimpleNamespace())
+
+        with self.assertLogs("model_runner", level="WARNING"):
+            configured = model_runner.configure_image_token_limit(processor, 4096)
+
+        self.assertFalse(configured)
 
 
 if __name__ == "__main__":

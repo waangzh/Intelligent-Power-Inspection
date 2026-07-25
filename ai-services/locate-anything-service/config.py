@@ -11,6 +11,7 @@ class Settings:
     device: str = os.getenv("LOCATE_ANYTHING_DEVICE", "cuda")
     dtype: str = os.getenv("LOCATE_ANYTHING_DTYPE", "bfloat16")
     max_new_tokens: int = int(os.getenv("LOCATE_ANYTHING_MAX_NEW_TOKENS", "128"))
+    image_token_limit: int = int(os.getenv("LOCATE_ANYTHING_IMAGE_TOKEN_LIMIT", "4096"))
     temperature: float = float(os.getenv("LOCATE_ANYTHING_TEMPERATURE", "0.7"))
     max_raw_answer_chars: int = int(os.getenv("LOCATE_ANYTHING_MAX_RAW_ANSWER_CHARS", "2000"))
     max_answer_boxes: int = int(os.getenv("LOCATE_ANYTHING_MAX_ANSWER_BOXES", "5"))
