@@ -125,6 +125,7 @@ async function loadScene(force = false) {
       source: 'ROBOT',
       status: 'AVAILABLE',
       siteId: props.siteId,
+      robotId: props.robotId || undefined,
       assetKind: 'POINT_CLOUD',
     })
     if (version !== requestVersion) return

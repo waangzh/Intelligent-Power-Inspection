@@ -14,7 +14,7 @@
       <el-icon><ArrowRight /></el-icon>
     </button>
 
-    <section v-if="selectedRobot" class="operation-strip" :class="{ interrupted: !bridgeOnline }">
+    <section v-if="selectedRobot" class="operation-strip" :class="{ interrupted: bridgeInterrupted }">
       <div class="mission-summary">
         <el-icon><Tickets /></el-icon>
         <div>
@@ -39,8 +39,7 @@
       </div>
       <div class="strip-stat"><el-icon><MapLocation /></el-icon><div><small>地图版本</small><strong>{{ mapVersion }}</strong><span>更新于 {{ mapUpdatedAt }}</span></div></div>
       <div class="strip-stat"><el-icon><DataAnalysis /></el-icon><div><small>场景版本</small><strong>{{ sceneMeta?.assetId ?? '按需加载' }}</strong><span>{{ sceneMeta ? `更新于 ${formatClock(sceneMeta.updatedAt)}` : '静态点云资产' }}</span></div></div>
-      <div class="strip-stat"><el-icon><Connection /></el-icon><div><small>Bridge 连接</small><strong :class="bridgeOnline ? 'ok' : 'bad'">{{ bridgeOnline ? '在线' : '离线' }}</strong></div></div>
-      <div class="strip-stat"><el-icon><Monitor /></el-icon><div><small>平台连接</small><strong :class="platformOnline ? 'ok' : 'bad'">{{ platformOnline ? '在线' : '离线' }}</strong></div></div>
+      <div class="strip-stat"><el-icon><Connection /></el-icon><div><small>Bridge 连接</small><strong :class="bridgeTone">{{ bridgeConnectionLabel }}</strong></div></div>
       <div class="strip-stat"><el-icon><Timer /></el-icon><div><small>数据延迟</small><strong :class="latencyClass">{{ dataLatency }}</strong></div></div>
     </section>
 
@@ -117,7 +116,7 @@
           <span>更新：<b>{{ mapUpdatedAt }}</b></span>
           <span>分辨率：<b>{{ mapResolution }}</b></span>
           <span>任务路线：<b>{{ displayRoute?.name ?? '未关联' }}</b></span>
-          <span class="sync-state"><i :class="bridgeOnline ? 'ok' : 'bad'" />{{ bridgeOnline ? '实时同步' : '数据中断' }}</span>
+          <span class="sync-state"><i :class="bridgeTone" />{{ bridgeOnline ? '实时同步' : bridgeInterrupted ? '数据中断' : '等待心跳状态' }}</span>
         </footer>
       </section>
 
@@ -159,15 +158,6 @@
             </div>
           </div>
 
-          <div class="pose-block">
-            <div class="block-title">当前位姿（map）</div>
-            <div v-if="selectedRobot.telemetry?.pose" class="pose-grid">
-              <span><small>X</small><code>{{ selectedRobot.telemetry.pose.x.toFixed(3) }}</code></span>
-              <span><small>Y</small><code>{{ selectedRobot.telemetry.pose.y.toFixed(3) }}</code></span>
-              <span><small>θ</small><code>{{ selectedRobot.telemetry.pose.yaw.toFixed(3) }}</code></span>
-            </div>
-            <div v-else class="pose-empty">无定位数据 · 最近收到：{{ lastPositionClock }}</div>
-          </div>
         </section>
 
       </aside>
@@ -178,7 +168,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   Aim,
@@ -191,23 +181,24 @@ import {
   FullScreen,
   Location,
   MapLocation,
-  Monitor,
   Tickets,
   Timer,
 } from '@element-plus/icons-vue'
 import MonitorSceneView from '@/components/MonitorSceneView.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import RosSlamMonitorMap from '@/components/RosSlamMonitorMap.vue'
+import { resourcesApi } from '@/api/resources'
 import { useAlarmStore } from '@/stores/alarm'
 import { useRobotStore } from '@/stores/robot'
 import { useRouteStore } from '@/stores/route'
 import { useTaskStore } from '@/stores/task'
+import type { RobotHeartbeatStatus } from '@/types/robotHeartbeat'
 import type { RouteExecutorDocument } from '@/types/routeExecutor'
 import {
-  bridgeReachable,
   mappingStatusLabel,
   nav2StatusLabel,
 } from '@/utils/robotStatus'
+import { connectionLabel } from '@/utils/robotHeartbeatStatus'
 
 type ViewMode = '2d' | '3d' | 'dual'
 type SceneState = { assetId: string; updatedAt: string; coordinateSystem: string; poseOverlayAvailable: boolean }
@@ -224,6 +215,8 @@ const followRobot = ref(false)
 const mapRef = ref<{ recenter: () => void } | null>(null)
 const canvasShellRef = ref<HTMLElement | null>(null)
 const sceneMeta = ref<SceneState | null>(null)
+const heartbeatStatus = ref<RobotHeartbeatStatus>()
+const heartbeatLoading = ref(false)
 const viewOptions = [
   { label: '二维运行图', value: '2d' },
   { label: '三维场景', value: '3d' },
@@ -234,8 +227,17 @@ const selectedRobot = computed(() => {
   return robotStore.robots.find(robot => robot.id === selectedRobotId.value) ?? robotStore.robots[0]
 })
 
-const bridgeOnline = computed(() => selectedRobot.value ? bridgeReachable(selectedRobot.value) : false)
-const platformOnline = computed(() => selectedRobot.value?.status === 'ONLINE' || selectedRobot.value?.status === 'BUSY')
+const bridgeOnline = computed(() => heartbeatStatus.value?.online === true)
+const bridgeConnectionLabel = computed(() => {
+  if (heartbeatLoading.value) return '查询中'
+  if (!heartbeatStatus.value) return '状态未知'
+  return heartbeatStatus.value.online ? '在线' : connectionLabel(heartbeatStatus.value.connectionStatus)
+})
+const bridgeTone = computed(() => {
+  if (heartbeatLoading.value || !heartbeatStatus.value) return 'muted'
+  return heartbeatStatus.value.online ? 'ok' : 'bad'
+})
+const bridgeInterrupted = computed(() => heartbeatStatus.value !== undefined && !heartbeatStatus.value.online)
 
 const robotTask = computed(() => {
   const robot = selectedRobot.value
@@ -289,7 +291,6 @@ const dataDelaySeconds = computed(() => {
 
 const dataLatency = computed(() => dataDelaySeconds.value == null ? '无数据' : `${dataDelaySeconds.value.toFixed(1)}s`)
 const latencyClass = computed(() => dataDelaySeconds.value == null ? 'muted' : dataDelaySeconds.value <= 3 ? 'ok' : dataDelaySeconds.value <= 10 ? 'warn' : 'bad')
-const lastPositionClock = computed(() => formatClock(selectedRobot.value?.telemetry?.bridgeSyncedAt ?? selectedRobot.value?.lastOnlineAt))
 const heartbeatLabel = computed(() => formatRelativeTime(selectedRobot.value?.telemetry?.bridgeSyncedAt ?? selectedRobot.value?.lastOnlineAt))
 
 const localizationLabel = computed(() => {
@@ -304,10 +305,9 @@ const connectionStates = computed(() => {
   const robot = selectedRobot.value
   if (!robot) return []
   return [
-    { label: 'Bridge', value: bridgeOnline.value ? '在线' : '离线', tone: bridgeOnline.value ? 'ok' : 'bad' },
+    { label: 'Bridge', value: bridgeConnectionLabel.value, tone: bridgeTone.value },
     { label: 'Nav2', value: nav2StatusLabel(robot.telemetry?.nav2Status), tone: robot.telemetry?.nav2Status === 'running' ? 'ok' : 'warn' },
     { label: '定位', value: localizationLabel.value, tone: localizationTone.value },
-    { label: '平台', value: platformOnline.value ? '在线' : '离线', tone: platformOnline.value ? 'ok' : 'bad' },
   ]
 })
 
@@ -328,6 +328,36 @@ watch(robotPos, () => {
 watch(selectedRobotId, () => {
   sceneMeta.value = null
   followRobot.value = false
+  void loadHeartbeatStatus(selectedRobotId.value)
+})
+
+let heartbeatRequestId = 0
+
+async function loadHeartbeatStatus(robotId: string) {
+  const requestId = ++heartbeatRequestId
+  heartbeatStatus.value = undefined
+  if (!robotId) {
+    heartbeatLoading.value = false
+    return
+  }
+  heartbeatLoading.value = true
+  try {
+    const status = await resourcesApi.getRobotHeartbeatStatus(robotId)
+    if (requestId === heartbeatRequestId) heartbeatStatus.value = status
+  } catch {
+    // 保持“状态未知”，避免把接口失败误判为机器人离线。
+  } finally {
+    if (requestId === heartbeatRequestId) heartbeatLoading.value = false
+  }
+}
+
+let heartbeatPollTimer: number | undefined
+onMounted(() => {
+  void loadHeartbeatStatus(selectedRobotId.value)
+  heartbeatPollTimer = window.setInterval(() => void loadHeartbeatStatus(selectedRobotId.value), 15_000)
+})
+onUnmounted(() => {
+  if (heartbeatPollTimer) window.clearInterval(heartbeatPollTimer)
 })
 
 function recenterMap() {
@@ -394,7 +424,7 @@ function formatRelativeTime(value?: string | null) {
 
 .operation-strip {
   display: grid;
-  grid-template-columns: minmax(300px, 1.5fr) 1px repeat(6, minmax(115px, .72fr));
+  grid-template-columns: minmax(300px, 1.5fr) 1px repeat(5, minmax(115px, .72fr));
   align-items: center;
   min-height: 100px;
   margin-bottom: 16px;
@@ -506,12 +536,13 @@ function formatRelativeTime(value?: string | null) {
 .telemetry-panel :deep(.el-tag) { height: 28px; font-size: 12px; }
 .telemetry-block { padding: 16px 16px 0; }
 .block-title { margin-bottom: 12px; color: #5a708c; font-size: 13px; font-weight: 800; }
-.status-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.status-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .status-tile { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 12px; border: 1px solid #e5edf5; border-radius: 6px; background: #f8fafd; }
 .status-tile > i { width: 8px; height: 8px; flex: 0 0 8px; border-radius: 50%; }
 .status-tile > i.ok { background: #2fa66f; }
 .status-tile > i.warn { background: #f79009; }
 .status-tile > i.bad { background: #f04438; }
+.status-tile > i.muted { background: #9aa8b8; }
 .status-tile span { display: block; color: #7f91a7; font-size: 12px; }
 .status-tile strong { display: block; margin-top: 3px; color: #294865; font-size: 14px; }
 
@@ -525,16 +556,8 @@ function formatRelativeTime(value?: string | null) {
 .metric-list dd.bad { color: #d92d20; }
 .metric-list dd.muted { color: #9aa8b8; }
 
-.pose-block { margin: 0 16px 16px; padding-top: 16px; border-top: 1px solid var(--monitor-line); }
-.pose-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); overflow: hidden; border: 1px solid #dce6ef; border-radius: 6px; background: #f7f9fc; }
-.pose-grid span { padding: 11px 8px; text-align: center; }
-.pose-grid span + span { border-left: 1px solid #dce6ef; }
-.pose-grid small { display: block; margin-bottom: 4px; color: #8193a9; font-size: 11px; }
-.pose-grid code { color: #1f446b; font: 700 14px/1.3 "SFMono-Regular", Consolas, monospace; }
-.pose-empty { padding: 14px; border-radius: 6px; color: #8d9bad; font-size: 12px; text-align: center; background: #f7f9fc; }
-
 @media (max-width: 1450px) {
-  .operation-strip { grid-template-columns: minmax(270px, 1.3fr) 1px repeat(6, minmax(110px, .7fr)); }
+  .operation-strip { grid-template-columns: minmax(270px, 1.3fr) 1px repeat(5, minmax(110px, .7fr)); }
   .strip-stat { padding-inline: 7px; }
   .tracking-header { grid-template-columns: 1fr auto; }
   .canvas-actions { grid-column: 1 / -1; justify-content: flex-start; }
