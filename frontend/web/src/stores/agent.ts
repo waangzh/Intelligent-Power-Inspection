@@ -36,7 +36,8 @@ export const useAgentStore = defineStore('agent', () => {
     const detail = await resourcesApi.getAgentCase(caseId)
     activeCase.value = detail
     upsertCase(detail.item)
-    const selectedRunId = runId || activeRun.value?.run.id || detail.item.latestRun?.id || detail.runs[0]?.id
+    const requestedRunId = runId && detail.runs.some((item) => item.id === runId) ? runId : undefined
+    const selectedRunId = requestedRunId || detail.item.latestRun?.id || detail.runs[0]?.id
     if (selectedRunId) {
       await loadRun(selectedRunId, false)
     } else {
@@ -175,6 +176,12 @@ export const useAgentStore = defineStore('agent', () => {
     seenEventKeys.clear()
   }
 
+  function clearActiveSelection() {
+    stopRealtime()
+    activeCase.value = null
+    activeRun.value = null
+  }
+
   async function refreshAfterAction(action: AuditedAgentAction) {
     if (activeRun.value?.actions.some((item) => item.id === action.id)) {
       await loadRun(activeRun.value.run.id)
@@ -211,5 +218,6 @@ export const useAgentStore = defineStore('agent', () => {
     cancelActiveRun,
     subscribeCase,
     stopRealtime,
+    clearActiveSelection,
   }
 })
