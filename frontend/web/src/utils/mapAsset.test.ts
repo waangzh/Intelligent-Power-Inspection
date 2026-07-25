@@ -81,4 +81,17 @@ describe('fetchMapAssetFiles', () => {
     expect(resourcesApi.getMapAssetYaml).toHaveBeenCalledTimes(1)
     expect(resourcesApi.getMapAssetPgm).toHaveBeenCalledTimes(1)
   })
+
+  it('聚合接口网络或 multipart 解析失败时回退到三文件请求', async () => {
+    mockMapFiles('map-1')
+    vi.mocked(resourcesApi.getMapAssetFiles).mockRejectedValue(new TypeError('Failed to fetch'))
+
+    const files = await fetchMapAssetFiles('map-1')
+
+    expect(files.yamlName).toBe('map.yaml')
+    expect(resourcesApi.getMapAssetFiles).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAsset).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAssetYaml).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAssetPgm).toHaveBeenCalledTimes(1)
+  })
 })

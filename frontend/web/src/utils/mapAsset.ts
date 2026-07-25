@@ -60,7 +60,9 @@ async function loadLegacyMapAssetFiles(mapId: string): Promise<MapAssetFiles> {
 }
 
 function canFallbackToLegacyFiles(error: unknown) {
-  return error instanceof ApiError && (error.status === 404 || error.status === 405)
+  if (error instanceof ApiError) return error.status === 404 || error.status === 405
+  // fetch() rejects with TypeError for network failures and malformed multipart bodies.
+  return true
 }
 
 function loadMapAssetFiles(mapId: string): Promise<MapAssetFiles> {
