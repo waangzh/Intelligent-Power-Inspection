@@ -49,6 +49,7 @@ export const internalRobotMapAssets = '/api/v1/internal/robot-map-assets' as con
 export const internalRobotSceneAssets = '/api/v1/internal/robot-scene-assets' as const
 export const mapAssets = '/api/v1/map-assets' as const
 export const mapAssetsId = '/api/v1/map-assets/{id}' as const
+export const mapAssetsIdFiles = '/api/v1/map-assets/{id}/files' as const
 export const mapAssetsIdPgm = '/api/v1/map-assets/{id}/pgm' as const
 export const mapAssetsIdReview = '/api/v1/map-assets/{id}/review' as const
 export const mapAssetsIdYaml = '/api/v1/map-assets/{id}/yaml' as const
@@ -75,6 +76,7 @@ export const routeDeploymentsDeploymentIdReconcile = '/api/v1/route-deployments/
 export const routeRevisionsRevisionId = '/api/v1/route-revisions/{revisionId}' as const
 export const routeRevisionsRevisionIdDeployments = '/api/v1/route-revisions/{revisionId}/deployments' as const
 export const routes = '/api/v1/routes' as const
+export const routesSummary = '/api/v1/routes/summary' as const
 export const routesId = '/api/v1/routes/{id}' as const
 export const routesIdCheckpoints = '/api/v1/routes/{id}/checkpoints' as const
 export const routesRouteIdCheckpointsCheckpointId = '/api/v1/routes/{routeId}/checkpoints/{checkpointId}' as const
@@ -174,6 +176,7 @@ export const API_PATHS = {
   internalRobotSceneAssets: '/api/v1/internal/robot-scene-assets',
   mapAssets: '/api/v1/map-assets',
   mapAssetsId: '/api/v1/map-assets/{id}',
+  mapAssetsIdFiles: '/api/v1/map-assets/{id}/files',
   mapAssetsIdPgm: '/api/v1/map-assets/{id}/pgm',
   mapAssetsIdReview: '/api/v1/map-assets/{id}/review',
   mapAssetsIdYaml: '/api/v1/map-assets/{id}/yaml',
@@ -200,6 +203,7 @@ export const API_PATHS = {
   routeRevisionsRevisionId: '/api/v1/route-revisions/{revisionId}',
   routeRevisionsRevisionIdDeployments: '/api/v1/route-revisions/{revisionId}/deployments',
   routes: '/api/v1/routes',
+  routesSummary: '/api/v1/routes/summary',
   routesId: '/api/v1/routes/{id}',
   routesIdCheckpoints: '/api/v1/routes/{id}/checkpoints',
   routesRouteIdCheckpointsCheckpointId: '/api/v1/routes/{routeId}/checkpoints/{checkpointId}',

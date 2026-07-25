@@ -49,6 +49,7 @@ const internalRobotMapAssets = '/api/v1/internal/robot-map-assets'
 const internalRobotSceneAssets = '/api/v1/internal/robot-scene-assets'
 const mapAssets = '/api/v1/map-assets'
 const mapAssetsId = '/api/v1/map-assets/{id}'
+const mapAssetsIdFiles = '/api/v1/map-assets/{id}/files'
 const mapAssetsIdPgm = '/api/v1/map-assets/{id}/pgm'
 const mapAssetsIdReview = '/api/v1/map-assets/{id}/review'
 const mapAssetsIdYaml = '/api/v1/map-assets/{id}/yaml'
@@ -75,6 +76,7 @@ const routeDeploymentsDeploymentIdReconcile = '/api/v1/route-deployments/{deploy
 const routeRevisionsRevisionId = '/api/v1/route-revisions/{revisionId}'
 const routeRevisionsRevisionIdDeployments = '/api/v1/route-revisions/{revisionId}/deployments'
 const routes = '/api/v1/routes'
+const routesSummary = '/api/v1/routes/summary'
 const routesId = '/api/v1/routes/{id}'
 const routesIdCheckpoints = '/api/v1/routes/{id}/checkpoints'
 const routesRouteIdCheckpointsCheckpointId = '/api/v1/routes/{routeId}/checkpoints/{checkpointId}'
@@ -178,6 +180,7 @@ module.exports = {
   internalRobotSceneAssets,
   mapAssets,
   mapAssetsId,
+  mapAssetsIdFiles,
   mapAssetsIdPgm,
   mapAssetsIdReview,
   mapAssetsIdYaml,
@@ -204,6 +207,7 @@ module.exports = {
   routeRevisionsRevisionId,
   routeRevisionsRevisionIdDeployments,
   routes,
+  routesSummary,
   routesId,
   routesIdCheckpoints,
   routesRouteIdCheckpointsCheckpointId,
@@ -302,6 +306,7 @@ module.exports = {
     internalRobotSceneAssets: '/api/v1/internal/robot-scene-assets',
     mapAssets: '/api/v1/map-assets',
     mapAssetsId: '/api/v1/map-assets/{id}',
+    mapAssetsIdFiles: '/api/v1/map-assets/{id}/files',
     mapAssetsIdPgm: '/api/v1/map-assets/{id}/pgm',
     mapAssetsIdReview: '/api/v1/map-assets/{id}/review',
     mapAssetsIdYaml: '/api/v1/map-assets/{id}/yaml',
@@ -328,6 +333,7 @@ module.exports = {
     routeRevisionsRevisionId: '/api/v1/route-revisions/{revisionId}',
     routeRevisionsRevisionIdDeployments: '/api/v1/route-revisions/{revisionId}/deployments',
     routes: '/api/v1/routes',
+    routesSummary: '/api/v1/routes/summary',
     routesId: '/api/v1/routes/{id}',
     routesIdCheckpoints: '/api/v1/routes/{id}/checkpoints',
     routesRouteIdCheckpointsCheckpointId: '/api/v1/routes/{routeId}/checkpoints/{checkpointId}',

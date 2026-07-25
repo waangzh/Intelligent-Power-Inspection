@@ -16,6 +16,7 @@ function defaultDetectionItems(types: PresetDetectionType[]): DetectionItem[] {
 function normalizeRoute(route: Route): Route {
   return {
     ...route,
+    description: route.description ?? '',
     path: Array.isArray(route.path) ? route.path : [],
     routeDetections: Array.isArray(route.routeDetections) ? cloneDetectionItems(route.routeDetections) : [],
     checkpoints: Array.isArray(route.checkpoints)
@@ -36,7 +37,7 @@ export const useRouteStore = defineStore('route', () => {
 
   async function load(siteId?: string, query: ListQuery = { size: 20 }) {
     const requestId = ++latestLoadRequest
-    const result = await resourcesApi.listRoutes({ ...query, siteId })
+    const result = await resourcesApi.listRouteSummaries({ ...query, siteId })
     if (requestId !== latestLoadRequest) return false
     routes.value = result.items.map(normalizeRoute)
     total.value = result.total

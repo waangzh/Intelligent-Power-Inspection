@@ -1,5 +1,6 @@
 package com.powerinspection.mapasset;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.powerinspection.common.ApiResponse;
 import com.powerinspection.robot.RobotBridgeIdMapper;
 import com.powerinspection.security.CurrentUser;
@@ -30,6 +31,7 @@ import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 @RestController
@@ -42,13 +44,15 @@ public class MapAssetController {
   private final PermissionService permissionService;
   private final CurrentUser currentUser;
   private final RobotBridgeIdMapper robotBridgeIdMapper;
+  private final ObjectMapper objectMapper;
 
   public MapAssetController(MapAssetService mapAssetService, PermissionService permissionService, CurrentUser currentUser,
-      RobotBridgeIdMapper robotBridgeIdMapper) {
+      RobotBridgeIdMapper robotBridgeIdMapper, ObjectMapper objectMapper) {
     this.mapAssetService = mapAssetService;
     this.permissionService = permissionService;
     this.currentUser = currentUser;
     this.robotBridgeIdMapper = robotBridgeIdMapper;
+    this.objectMapper = objectMapper;
   }
 
   @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -90,6 +94,27 @@ public class MapAssetController {
     return fileResponse(path, String.valueOf(asset.get("yamlName")), String.valueOf(asset.get("yamlSha256")), YAML_MEDIA_TYPE);
   }
 
+  @GetMapping("/{id}/files")
+  public ResponseEntity<StreamingResponseBody> files(@PathVariable String id,
+      @RequestHeader(value = "Authorization", required = false) String authorization) throws IOException {
+    requireReadAccess(authorization);
+    MapAssetService.MapAssetFiles files = mapAssetService.filesForManagement(id);
+    Map<String, Object> asset = files.asset();
+    String boundary = "map-" + String.valueOf(asset.get("yamlSha256")).substring(0, 16);
+    String eTag = '"' + String.valueOf(asset.get("yamlSha256")) + '-' + String.valueOf(asset.get("pgmSha256")) + '"';
+    StreamingResponseBody body = output -> {
+      writeJsonPart(output, boundary, asset);
+      writeFilePart(output, boundary, "yaml", String.valueOf(asset.get("yamlName")), YAML_MEDIA_TYPE, files.yamlPath());
+      writeFilePart(output, boundary, "pgm", String.valueOf(asset.get("pgmName")), PGM_MEDIA_TYPE, files.pgmPath());
+      output.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.US_ASCII));
+    };
+    return ResponseEntity.ok()
+      .contentType(MediaType.parseMediaType(MediaType.MULTIPART_FORM_DATA_VALUE + ";boundary=" + boundary))
+      .cacheControl(CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable())
+      .eTag(eTag)
+      .body(body);
+  }
+
   @GetMapping("/{id}/pgm")
   public ResponseEntity<Resource> pgm(@PathVariable String id,
       @RequestHeader(value = "Authorization", required = false) String authorization) throws IOException {
@@ -123,6 +148,29 @@ public class MapAssetController {
       .eTag('"' + sha256 + '"')
       .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline().filename(filename, StandardCharsets.UTF_8).build().toString())
       .body(resource);
+  }
+
+  private void writeJsonPart(java.io.OutputStream output, String boundary, Map<String, Object> asset) throws IOException {
+    writePartHeader(output, boundary, "metadata", null, MediaType.APPLICATION_JSON);
+    objectMapper.writeValue(output, asset);
+    output.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+  }
+
+  private void writeFilePart(java.io.OutputStream output, String boundary, String name, String filename,
+      MediaType mediaType, Path path) throws IOException {
+    writePartHeader(output, boundary, name, filename, mediaType);
+    Files.copy(path, output);
+    output.write("\r\n".getBytes(StandardCharsets.US_ASCII));
+  }
+
+  private void writePartHeader(java.io.OutputStream output, String boundary, String name, String filename,
+      MediaType mediaType) throws IOException {
+    output.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.US_ASCII));
+    ContentDisposition.Builder disposition = ContentDisposition.formData().name(name);
+    if (filename != null) disposition.filename(filename, StandardCharsets.UTF_8);
+    output.write((HttpHeaders.CONTENT_DISPOSITION + ": " + disposition.build() + "\r\n")
+      .getBytes(StandardCharsets.US_ASCII));
+    output.write((HttpHeaders.CONTENT_TYPE + ": " + mediaType + "\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
   }
 
   private boolean requireReadAccess(String authorization) {

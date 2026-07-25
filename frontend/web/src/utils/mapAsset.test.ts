@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/api/http'
 import { resourcesApi } from '@/api/resources'
 import {
   fetchMapAssetFiles,
@@ -8,6 +9,7 @@ import {
 
 vi.mock('@/api/resources', () => ({
   resourcesApi: {
+    getMapAssetFiles: vi.fn(),
     getMapAsset: vi.fn(),
     getMapAssetYaml: vi.fn(),
     getMapAssetPgm: vi.fn(),
@@ -16,6 +18,15 @@ vi.mock('@/api/resources', () => ({
 }))
 
 function mockMapFiles(mapId: string, pgm = new Uint8Array([80, 53, 10])) {
+  const files = new FormData()
+  files.set('metadata', new Blob([JSON.stringify({
+    yamlName: 'map.yaml',
+    pgmName: 'map.pgm',
+    pgmSha256: 'a'.repeat(64),
+  })], { type: 'application/json' }))
+  files.set('yaml', new Blob(['image: map.pgm\n']))
+  files.set('pgm', new Blob([pgm]))
+  vi.mocked(resourcesApi.getMapAssetFiles).mockResolvedValue(files)
   vi.mocked(resourcesApi.getMapAsset).mockResolvedValue({
     id: mapId,
     yamlName: 'map.yaml',
@@ -32,7 +43,7 @@ describe('fetchMapAssetFiles', () => {
     resetMapAssetFileCacheForTests()
   })
 
-  it('对同一地图合并并发请求并复用已完成结果', async () => {
+  it('对同一地图合并单请求并复用已完成结果', async () => {
     mockMapFiles('map-1')
 
     const [first, second] = await Promise.all([
@@ -41,9 +52,8 @@ describe('fetchMapAssetFiles', () => {
     ])
     const cached = await fetchMapAssetFiles('map-1')
 
-    expect(resourcesApi.getMapAsset).toHaveBeenCalledTimes(1)
-    expect(resourcesApi.getMapAssetYaml).toHaveBeenCalledTimes(1)
-    expect(resourcesApi.getMapAssetPgm).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAssetFiles).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAsset).not.toHaveBeenCalled()
     expect(first).toBe(second)
     expect(cached).toBe(first)
     expect(first.pgmSha256).toHaveLength(64)
@@ -56,6 +66,19 @@ describe('fetchMapAssetFiles', () => {
     await fetchMapAssetFiles('map-1')
     await fetchMapAssetFiles('map-1')
 
-    expect(resourcesApi.getMapAsset).toHaveBeenCalledTimes(2)
+    expect(resourcesApi.getMapAssetFiles).toHaveBeenCalledTimes(2)
+  })
+
+  it('旧后端不支持聚合接口时回退到三文件请求', async () => {
+    vi.mocked(resourcesApi.getMapAssetFiles).mockRejectedValue(new ApiError('not found', 404))
+    mockMapFiles('map-1')
+    vi.mocked(resourcesApi.getMapAssetFiles).mockRejectedValue(new ApiError('not found', 404))
+
+    await fetchMapAssetFiles('map-1')
+
+    expect(resourcesApi.getMapAssetFiles).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAsset).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAssetYaml).toHaveBeenCalledTimes(1)
+    expect(resourcesApi.getMapAssetPgm).toHaveBeenCalledTimes(1)
   })
 })

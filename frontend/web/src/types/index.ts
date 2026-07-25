@@ -219,6 +219,10 @@ export interface Route {
   /** ROS map route executor JSON (version 2). */
   executorJson?: import('@/types/routeExecutor').RouteExecutorDocument | null
   status?: 'ACTIVE' | 'ARCHIVED'
+  /** List endpoint summary fields. Full route data is fetched after selection. */
+  targetCount?: number
+  configured?: boolean
+  published?: boolean
   createdAt: string
 }
 

@@ -256,12 +256,18 @@ public class MapAssetService {
     return managementView(dataStore.get(DataCategory.MAP_ASSET, id));
   }
 
+  public MapAssetFiles filesForManagement(String id) {
+    Map<String, Object> asset = getForManagement(id);
+    return new MapAssetFiles(asset, regularAssetFile(id, YAML_FILE), regularAssetFile(id, PGM_FILE));
+  }
+
   public List<Map<String, Object>> listForManagement(String source, String status, String siteId) {
     String effectiveStatus = status == null || status.isBlank() ? "AVAILABLE" : status.trim();
-    return dataStore.list(DataCategory.MAP_ASSET).stream()
-      .filter(asset -> source == null || source.isBlank() || source.equals(String.valueOf(asset.get("source"))))
-      .filter(asset -> effectiveStatus.equals(String.valueOf(asset.get("status"))))
-      .filter(asset -> siteId == null || siteId.isBlank() || siteId.equals(String.valueOf(asset.get("siteId"))))
+    Map<String, String> filters = new LinkedHashMap<>();
+    if (source != null && !source.isBlank()) filters.put("source", source);
+    filters.put("status", effectiveStatus);
+    if (siteId != null && !siteId.isBlank()) filters.put("siteId", siteId);
+    return dataStore.list(DataCategory.MAP_ASSET, filters).stream()
       .map(this::managementView)
       .toList();
   }
@@ -782,6 +788,9 @@ public class MapAssetService {
         shortHash(upload.getContentIdentitySha256()), shortHash(prepared.contentIdentitySha256()));
       throw ApiException.conflict("相同 Idempotency-Key 已用于不同的地图内容");
     }
+  }
+
+  public record MapAssetFiles(Map<String, Object> asset, Path yamlPath, Path pgmPath) {
   }
 
   private UploadDecision claimExistingUpload(RobotMapUploadEntity upload, PreparedUpload prepared,

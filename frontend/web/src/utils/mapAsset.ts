@@ -1,3 +1,4 @@
+import { ApiError } from '@/api/http'
 import { resourcesApi } from '@/api/resources'
 import type { MapAssetFiles, MapAssetUploadInput } from '@/types/mapAsset'
 
@@ -29,6 +30,39 @@ function trimCache(excludedMapId: string) {
   }
 }
 
+async function readMapAssetBundle(form: FormData): Promise<MapAssetFiles> {
+  const metadataPart = form.get('metadata')
+  const yamlPart = form.get('yaml')
+  const pgmPart = form.get('pgm')
+  if (!(metadataPart instanceof Blob) || !(yamlPart instanceof Blob) || !(pgmPart instanceof Blob)) {
+    throw new Error('地图文件响应不完整')
+  }
+  const metadata = JSON.parse(await metadataPart.text()) as Pick<MapAssetFiles, 'yamlName' | 'pgmName' | 'pgmSha256'>
+  if (!metadata.yamlName || !metadata.pgmName || !metadata.pgmSha256) throw new Error('地图文件元数据不完整')
+  const [yamlText, pgmBuffer] = await Promise.all([yamlPart.text(), pgmPart.arrayBuffer()])
+  return { ...metadata, yamlText, pgmBuffer }
+}
+
+async function loadLegacyMapAssetFiles(mapId: string): Promise<MapAssetFiles> {
+  const [meta, yamlBlob, pgmBlob] = await Promise.all([
+    resourcesApi.getMapAsset(mapId),
+    resourcesApi.getMapAssetYaml(mapId),
+    resourcesApi.getMapAssetPgm(mapId),
+  ])
+  const [yamlText, pgmBuffer] = await Promise.all([yamlBlob.text(), pgmBlob.arrayBuffer()])
+  return {
+    yamlText,
+    pgmBuffer,
+    yamlName: meta.yamlName,
+    pgmName: meta.pgmName,
+    pgmSha256: meta.pgmSha256,
+  }
+}
+
+function canFallbackToLegacyFiles(error: unknown) {
+  return error instanceof ApiError && (error.status === 404 || error.status === 405)
+}
+
 function loadMapAssetFiles(mapId: string): Promise<MapAssetFiles> {
   const cached = mapFileCache.get(mapId)
   if (cached) {
@@ -40,22 +74,12 @@ function loadMapAssetFiles(mapId: string): Promise<MapAssetFiles> {
     memoryBytes: 0,
     promise: Promise.resolve(null as unknown as MapAssetFiles),
   }
-  entry.promise = Promise.all([
-    resourcesApi.getMapAsset(mapId),
-    resourcesApi.getMapAssetYaml(mapId),
-    resourcesApi.getMapAssetPgm(mapId),
-  ])
-    .then(async ([meta, yamlBlob, pgmBlob]) => {
-      const [yamlText, pgmBuffer] = await Promise.all([yamlBlob.text(), pgmBlob.arrayBuffer()])
-      const files = {
-        yamlText,
-        pgmBuffer,
-        yamlName: meta.yamlName,
-        pgmName: meta.pgmName,
-        pgmSha256: meta.pgmSha256,
-      }
+  entry.promise = resourcesApi.getMapAssetFiles(mapId)
+    .then(readMapAssetBundle)
+    .catch(error => canFallbackToLegacyFiles(error) ? loadLegacyMapAssetFiles(mapId) : Promise.reject(error))
+    .then(files => {
       if (mapFileCache.get(mapId) === entry) {
-        entry.memoryBytes = yamlText.length * 2 + pgmBuffer.byteLength
+        entry.memoryBytes = files.yamlText.length * 2 + files.pgmBuffer.byteLength
         trimCache(mapId)
       }
       return files

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-07-24T17:19:22.948Z",
+  "generatedAt": "2026-07-25T18:02:43.355Z",
   "paths": [
     {
       "apiPath": "/api/v1/agent-actions/{actionId}",
@@ -252,6 +252,11 @@
       "name": "mapAssetsId"
     },
     {
+      "apiPath": "/api/v1/map-assets/{id}/files",
+      "relPath": "/map-assets/{id}/files",
+      "name": "mapAssetsIdFiles"
+    },
+    {
       "apiPath": "/api/v1/map-assets/{id}/pgm",
       "relPath": "/map-assets/{id}/pgm",
       "name": "mapAssetsIdPgm"
@@ -380,6 +385,11 @@
       "apiPath": "/api/v1/routes",
       "relPath": "/routes",
       "name": "routes"
+    },
+    {
+      "apiPath": "/api/v1/routes/summary",
+      "relPath": "/routes/summary",
+      "name": "routesSummary"
     },
     {
       "apiPath": "/api/v1/routes/{id}",

@@ -1240,6 +1240,36 @@
         }
       }
     },
+    "/api/v1/routes/summary": {
+      "get": {
+        "tags": [
+          "route-controller"
+        ],
+        "operationId": "routeSummaries",
+        "parameters": [
+          {
+            "name": "query",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ListQuery"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponsePageResultMapStringObject"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/routes/{routeId}/revisions": {
       "get": {
         "tags": [
@@ -5183,6 +5213,45 @@
             "description": "OK",
             "content": {
               "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/map-assets/{id}/files": {
+      "get": {
+        "tags": [
+          "map-asset-controller"
+        ],
+        "operationId": "files",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "multipart/form-data": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
