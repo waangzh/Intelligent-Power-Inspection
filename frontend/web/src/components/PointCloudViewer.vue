@@ -44,7 +44,6 @@ let resizeObserver: ResizeObserver | null = null
 let robotMarker: THREE.Group | null = null
 let cloudCenter = new THREE.Vector3()
 let markerScale = 1
-let animationFrame = 0
 let loadVersion = 0
 
 function initialize() {
@@ -59,15 +58,13 @@ function initialize() {
   renderer.outputColorSpace = THREE.SRGBColorSpace
   hostRef.value.prepend(renderer.domElement)
   controls = new OrbitControls(camera, renderer.domElement)
-  controls.enableDamping = true
-  controls.dampingFactor = 0.08
+  controls.addEventListener('change', render)
   const grid = new THREE.GridHelper(20, 20, '#296d78', '#163941')
   grid.rotation.x = Math.PI / 2
   scene.add(grid, new THREE.AxesHelper(1.4))
   resizeObserver = new ResizeObserver(resize)
   resizeObserver.observe(hostRef.value)
   resize()
-  renderLoop()
 }
 
 function createGeometry(data: PointCloudData) {
@@ -89,7 +86,10 @@ async function loadCloud(data?: PointCloudData | null) {
   const version = ++loadVersion
   disposePoints()
   error.value = ''
-  if (!data) return
+  if (!data) {
+    render()
+    return
+  }
   loading.value = true
   try {
     await nextTick()
@@ -106,7 +106,7 @@ async function loadCloud(data?: PointCloudData | null) {
     points.value = new THREE.Points(geometry, material)
     scene?.add(points.value)
     fitCamera()
-    updateRobotMarker()
+    render()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : 'PLY 点云解析失败'
   } finally {
@@ -153,7 +153,10 @@ function removeRobotMarker() {
 function updateRobotMarker() {
   removeRobotMarker()
   const transform = props.sceneToReferenceTransform
-  if (!scene || !points.value || !props.robotPose || transform?.length !== 16) return
+  if (!scene || !points.value || !props.robotPose || transform?.length !== 16) {
+    render()
+    return
+  }
 
   // Metadata contract stores the scene-to-reference matrix as a row-major array.
   const referenceToScene = new THREE.Matrix4().fromArray(transform).transpose().invert()
@@ -183,6 +186,7 @@ function updateRobotMarker() {
   group.scale.setScalar(markerScale)
   scene.add(group)
   robotMarker = group
+  render()
 }
 
 function resize() {
@@ -192,12 +196,11 @@ function resize() {
   camera.aspect = width / height
   camera.updateProjectionMatrix()
   renderer.setSize(width, height, false)
+  render()
 }
 
-function renderLoop() {
-  controls?.update()
+function render() {
   if (scene && camera) renderer?.render(scene, camera)
-  animationFrame = requestAnimationFrame(renderLoop)
 }
 
 function disposePoints() {
@@ -214,7 +217,11 @@ function disposePoints() {
 watch(() => props.data, value => void loadCloud(value), { immediate: true })
 watch(pointSize, value => {
   const material = points.value?.material
-  if (material && !Array.isArray(material) && material instanceof THREE.PointsMaterial) material.size = value
+  if (material && !Array.isArray(material) && material instanceof THREE.PointsMaterial) {
+    material.size = value
+    material.needsUpdate = true
+    render()
+  }
 })
 watch(
   () => [props.robotPose, props.sceneToReferenceTransform],
@@ -225,7 +232,6 @@ watch(
 onMounted(initialize)
 onBeforeUnmount(() => {
   loadVersion += 1
-  cancelAnimationFrame(animationFrame)
   resizeObserver?.disconnect()
   disposePoints()
   controls?.dispose()

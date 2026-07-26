@@ -96,6 +96,7 @@ const openapiClient = {
     upload(body) { return post(buildPath(API_PATHS.mapAssets), body) },
     delete2(id) { return del(buildPath(API_PATHS.mapAssetsId, { id })) },
     metadata1(id, query) { return get(buildPath(API_PATHS.mapAssetsId, { id }), query) },
+    files(id, query) { return get(buildPath(API_PATHS.mapAssetsIdFiles, { id }), query) },
     pgm(id, query) { return get(buildPath(API_PATHS.mapAssetsIdPgm, { id }), query) },
     review1(id, body) { return post(buildPath(API_PATHS.mapAssetsIdReview, { id }), body) },
     yaml(id, query) { return get(buildPath(API_PATHS.mapAssetsIdYaml, { id }), query) },
@@ -156,6 +157,7 @@ const openapiClient = {
     validateDraft(routeId, body) { return post(buildPath(API_PATHS.routesRouteIdDraftValidate, { routeId }), body) },
     getRevisions(routeId, query) { return get(buildPath(API_PATHS.routesRouteIdRevisions, { routeId }), query) },
     create1(routeId, body) { return post(buildPath(API_PATHS.routesRouteIdRevisions, { routeId }), body) },
+    routeSummaries(query) { return get(buildPath(API_PATHS.routesSummary), query) },
   },
   sceneAssets: {
     getSceneAssets(query) { return get(buildPath(API_PATHS.sceneAssets), query) },

@@ -8,6 +8,7 @@ import com.powerinspection.common.ListQuery;
 import com.powerinspection.common.PageResult;
 import com.powerinspection.data.DataCategory;
 import com.powerinspection.data.DataStoreService;
+import com.powerinspection.domain.EntityPayloadCodec;
 import com.powerinspection.mapasset.MapAssetService;
 import com.powerinspection.security.CurrentUser;
 import com.powerinspection.task.TaskExecutionRepository;
@@ -19,9 +20,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
@@ -40,17 +45,20 @@ public class RouteController extends CrudSupport {
   private final CurrentUser currentUser;
   private final MapAssetService mapAssetService;
   private final RouteRevisionService routeRevisionService;
+  private final RouteRepository routeRepository;
   private final RouteRevisionRepository routeRevisionRepository;
   private final TaskExecutionRepository taskExecutionRepository;
 
   public RouteController(DataStoreService dataStore, PermissionService permissionService, CurrentUser currentUser,
       MapAssetService mapAssetService, RouteRevisionService routeRevisionService,
-      RouteRevisionRepository routeRevisionRepository, TaskExecutionRepository taskExecutionRepository) {
+      RouteRepository routeRepository, RouteRevisionRepository routeRevisionRepository,
+      TaskExecutionRepository taskExecutionRepository) {
     super(dataStore);
     this.permissionService = permissionService;
     this.currentUser = currentUser;
     this.mapAssetService = mapAssetService;
     this.routeRevisionService = routeRevisionService;
+    this.routeRepository = routeRepository;
     this.routeRevisionRepository = routeRevisionRepository;
     this.taskExecutionRepository = taskExecutionRepository;
   }
@@ -66,6 +74,27 @@ public class RouteController extends CrudSupport {
     return ApiResponse.ok(new PageResult<>(
       result.items().stream().map(RouteExecutorSupport::attachRosAlias).toList(),
       result.total(), result.page(), result.size(), result.hasMore(), result.nextCursor()
+    ));
+  }
+
+  @GetMapping("/summary")
+  public ApiResponse<PageResult<Map<String, Object>>> routeSummaries(ListQuery query) {
+    permissionService.require(currentUser.get(), Permission.TASK_VIEW);
+    String status = text(query.getStatus());
+    if (status == null) status = "ACTIVE";
+    int page = Math.max(0, query.getPage());
+    int size = Math.min(Math.max(query.getSize(), 1), 200);
+    Page<RouteSummaryRow> result = routeRepository.findSummaries(
+      text(query.getSiteId()), status, text(query.getUpdatedAfter()), text(query.getQ()),
+      PageRequest.of(page, size, routeSummarySort(query))
+    );
+    Set<String> publishedRouteIds = result.isEmpty()
+      ? Set.of()
+      : routeRevisionRepository.findDistinctRouteIdByRouteIdIn(result.stream().map(RouteSummaryRow::id).toList());
+    return ApiResponse.ok(new PageResult<>(
+      result.stream().map(row -> routeSummary(row, publishedRouteIds.contains(row.id()))).toList(),
+      result.getTotalElements(), page, size, result.hasNext(),
+      result.hasNext() && !result.isEmpty() ? result.getContent().get(result.getNumberOfElements() - 1).updatedAt() : null
     ));
   }
 
@@ -219,6 +248,35 @@ public class RouteController extends CrudSupport {
     if (dataStore.find(DataCategory.SITE, siteId) == null) {
       throw ApiException.badRequest("站点不存在");
     }
+  }
+
+  private Sort routeSummarySort(ListQuery query) {
+    String property = switch (query.getSort() == null ? "" : query.getSort()) {
+      case "id" -> "id";
+      case "createdAt" -> "createdAt";
+      case "name" -> "name";
+      default -> "updatedAt";
+    };
+    Sort.Direction direction = "asc".equalsIgnoreCase(query.getDirection()) ? Sort.Direction.ASC : Sort.Direction.DESC;
+    return Sort.by(direction, property).and(Sort.by(direction, "id"));
+  }
+
+  private Map<String, Object> routeSummary(RouteSummaryRow row, boolean published) {
+    int targetCount = EntityPayloadCodec.readValue(row.checkpointsJson()) instanceof List<?> checkpoints
+      ? checkpoints.size()
+      : 0;
+    Map<String, Object> summary = new LinkedHashMap<>();
+    summary.put("id", row.id());
+    summary.put("siteId", row.siteId());
+    summary.put("name", row.name());
+    summary.put("status", row.status());
+    summary.put("targetCount", targetCount);
+    summary.put("configured", row.configured());
+    summary.put("published", published);
+    summary.put("createdAt", row.createdAt());
+    summary.put("updatedAt", row.updatedAt());
+    if (row.mapId() != null) summary.put("mapId", row.mapId());
+    return summary;
   }
 
   private void validateMapAsset(Object rawMapId, String siteId) {

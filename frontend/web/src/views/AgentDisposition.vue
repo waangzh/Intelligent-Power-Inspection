@@ -88,7 +88,7 @@
             type="button"
             class="session-item"
             :class="{ active: item.id === agentStore.activeCaseSummary?.id }"
-            @click="agentStore.loadCase(item.id)"
+            @click="selectCase(item.id)"
           >
             <span class="session-accent" />
             <div class="session-body">
@@ -502,6 +502,8 @@ const selectedApproverId = ref('')
 const selectedActionIds = ref<string[]>([])
 const showApproverEditor = ref(false)
 let approverLoadSequence = 0
+let autoGoal = ''
+let routeContextReady = false
 
 const caseFilterChips = [
   { key: '', label: '全部' },
@@ -600,13 +602,18 @@ const runPhaseIndex = computed(() => {
 
 onMounted(async () => {
   await Promise.allSettled([agentStore.loadCases(), taskStore.tasks.length ? Promise.resolve() : taskStore.loadDynamic(), alarmStore.alarms.length ? Promise.resolve() : alarmStore.load()])
-  form.taskId = firstQuery(pageRoute.query.taskId)
-  form.alarmId = firstQuery(pageRoute.query.alarmId)
-  if (form.alarmId) onAlarmChange(form.alarmId)
-  if (!form.taskId && !form.alarmId && agentStore.cases[0]) await agentStore.loadCase(agentStore.cases[0].id)
+  await applyRouteContext()
+  routeContextReady = true
 })
 
 onUnmounted(() => agentStore.stopRealtime())
+
+watch(
+  () => [firstQuery(pageRoute.query.taskId), firstQuery(pageRoute.query.alarmId)] as const,
+  async () => {
+    if (routeContextReady) await applyRouteContext()
+  },
+)
 
 watch(pendingActions, (actions) => {
   const availableIds = new Set(actions.filter(canInteractWithAction).map((item) => item.id))
@@ -650,6 +657,7 @@ async function createCase() {
   }
   try {
     await agentStore.createCaseAndRun({ goal: form.goal.trim(), taskId: selectedTask.value ? form.taskId.trim() : undefined, alarmId: form.alarmId.trim() || undefined, operatorNote: form.operatorNote.trim() || undefined })
+    resetCreateForm()
     ElMessage.success('研判运行已启动')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '研判启动失败')
@@ -657,15 +665,54 @@ async function createCase() {
 }
 
 function onAlarmChange(value: string | number | boolean | undefined) {
+  beginDraft()
   const alarm = alarmStore.alarms.find((item) => item.id === String(value ?? ''))
-  if (alarm?.taskId && taskStore.getTaskById(alarm.taskId)) form.taskId = alarm.taskId
-  if (!form.goal && alarm) form.goal = `判断“${alarm.message}”是否需要创建处置工单`
+  form.taskId = alarm?.taskId && taskStore.getTaskById(alarm.taskId) ? alarm.taskId : ''
+  updateAutoGoal(alarm ? `判断“${alarm.message}”是否需要创建处置工单` : '')
 }
 
 function onTaskChange(value: string | number | boolean | undefined) {
+  beginDraft()
   const taskId = String(value ?? '')
   if (taskId && form.alarmId && selectedAlarm.value?.taskId !== taskId) form.alarmId = ''
-  if (!form.goal && selectedTask.value) form.goal = `研判任务“${selectedTask.value.name}”的异常处置建议`
+  if (!form.alarmId) updateAutoGoal(selectedTask.value ? `研判任务“${selectedTask.value.name}”的异常处置建议` : '')
+}
+
+async function selectCase(caseId: string) {
+  await agentStore.loadCase(caseId)
+}
+
+async function applyRouteContext() {
+  const taskId = firstQuery(pageRoute.query.taskId)
+  const alarmId = firstQuery(pageRoute.query.alarmId)
+  resetCreateForm()
+  if (taskId || alarmId) {
+    agentStore.clearActiveSelection()
+    form.taskId = taskId
+    form.alarmId = alarmId
+    if (alarmId) onAlarmChange(alarmId)
+    else onTaskChange(taskId)
+    return
+  }
+  if (agentStore.cases[0]) await agentStore.loadCase(agentStore.cases[0].id)
+  else agentStore.clearActiveSelection()
+}
+
+function beginDraft() {
+  agentStore.clearActiveSelection()
+}
+
+function updateAutoGoal(nextGoal: string) {
+  if (!form.goal || form.goal === autoGoal) form.goal = nextGoal
+  autoGoal = nextGoal
+}
+
+function resetCreateForm() {
+  form.taskId = ''
+  form.alarmId = ''
+  form.goal = ''
+  form.operatorNote = ''
+  autoGoal = ''
 }
 
 function firstQuery(value: unknown) { return Array.isArray(value) ? value[0] ?? '' : typeof value === 'string' ? value : '' }

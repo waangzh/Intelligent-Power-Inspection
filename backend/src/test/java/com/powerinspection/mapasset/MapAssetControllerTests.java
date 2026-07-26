@@ -88,6 +88,15 @@ class MapAssetControllerTests {
       .andExpect(status().isOk())
       .andExpect(content().bytes(pgmBytes));
 
+    mockMvc.perform(get("/api/v1/map-assets/{id}/files", mapId).header("Authorization", bearer(token)))
+      .andExpect(status().isOk())
+      .andExpect(content().contentTypeCompatibleWith(MediaType.MULTIPART_FORM_DATA))
+      .andExpect(header().string("Cache-Control", containsString("max-age=31536000")))
+      .andExpect(content().string(containsString("name=\"metadata\"")))
+      .andExpect(content().string(containsString("name=\"yaml\"")))
+      .andExpect(content().string(containsString("name=\"pgm\"")))
+      .andExpect(content().string(containsString("image: floor.pgm")));
+
     mockMvc.perform(patch("/api/v1/routes/{id}", routeId)
         .header("Authorization", bearer(token))
         .contentType(MediaType.APPLICATION_JSON)

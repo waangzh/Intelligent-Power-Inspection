@@ -1,4 +1,3 @@
-import { PLYLoader } from 'three/examples/jsm/loaders/PLYLoader.js'
 import { resourcesApi } from '@/api/resources'
 import type { SceneAsset } from '@/types'
 import { registerPointCloudCacheClearer } from '@/utils/pointCloudCacheControl'
@@ -27,8 +26,27 @@ interface CacheEntry {
   memoryBytes: number
 }
 
+interface WorkerResponse {
+  id: number
+  data?: {
+    cacheKey: string
+    position: ArrayBuffer
+    color?: ArrayBuffer
+    boundingBox: PointCloudData['boundingBox']
+    boundingSphere: PointCloudData['boundingSphere']
+  }
+  error?: string
+}
+
 const cache = new Map<string, CacheEntry>()
 let maxCacheBytes = DEFAULT_MAX_CACHE_BYTES
+let parserWorker: Worker | undefined
+let nextWorkerRequestId = 0
+const pendingWorkerRequests = new Map<number, {
+  resolve: (data: PointCloudData) => void
+  reject: (error: Error) => void
+  sourceBytes: number
+}>()
 
 function float32Array(value: ArrayLike<number>): Float32Array {
   return value instanceof Float32Array ? value : Float32Array.from(value)
@@ -51,8 +69,69 @@ function trimCache(preserveKey: string) {
   }
 }
 
-async function parsePointCloud(cacheKey: string, blob: Blob): Promise<PointCloudData> {
-  const buffer = await blob.arrayBuffer()
+function pointCloudDataFromBuffers(
+  cacheKey: string,
+  position: Float32Array,
+  color: Float32Array | undefined,
+  boundingBox: PointCloudData['boundingBox'],
+  boundingSphere: PointCloudData['boundingSphere'],
+  sourceBytes: number,
+): PointCloudData {
+  return {
+    cacheKey,
+    position,
+    color,
+    boundingBox,
+    boundingSphere,
+    pointCount: position.length / 3,
+    sourceBytes,
+    memoryBytes: position.byteLength + (color?.byteLength ?? 0),
+  }
+}
+
+function worker() {
+  if (parserWorker) return parserWorker
+  const instance = new Worker(new URL('../workers/pointCloud.worker.ts', import.meta.url), { type: 'module' })
+  instance.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    const response = event.data
+    const pending = pendingWorkerRequests.get(response.id)
+    if (!pending) return
+    pendingWorkerRequests.delete(response.id)
+    if (response.error || !response.data) {
+      pending.reject(new Error(response.error ?? 'PLY 点云解析失败'))
+      return
+    }
+    const data = response.data
+    pending.resolve(pointCloudDataFromBuffers(
+      data.cacheKey,
+      new Float32Array(data.position),
+      data.color ? new Float32Array(data.color) : undefined,
+      data.boundingBox,
+      data.boundingSphere,
+      pending.sourceBytes,
+    ))
+  }
+  instance.onerror = () => {
+    const error = new Error('点云解析工作线程不可用')
+    pendingWorkerRequests.forEach(({ reject }) => reject(error))
+    pendingWorkerRequests.clear()
+    parserWorker = undefined
+  }
+  parserWorker = instance
+  return instance
+}
+
+function parsePointCloudInWorker(cacheKey: string, buffer: ArrayBuffer): Promise<PointCloudData> {
+  const id = ++nextWorkerRequestId
+  const sourceBytes = buffer.byteLength
+  return new Promise((resolve, reject) => {
+    pendingWorkerRequests.set(id, { resolve, reject, sourceBytes })
+    worker().postMessage({ id, cacheKey, buffer }, [buffer])
+  })
+}
+
+async function parsePointCloudOnMainThread(cacheKey: string, buffer: ArrayBuffer): Promise<PointCloudData> {
+  const { PLYLoader } = await import('three/examples/jsm/loaders/PLYLoader.js')
   const geometry = new PLYLoader().parse(buffer)
   try {
     const positionAttribute = geometry.getAttribute('position')
@@ -67,25 +146,29 @@ async function parsePointCloud(cacheKey: string, blob: Blob): Promise<PointCloud
     const sphere = geometry.boundingSphere
     if (!box || !sphere) throw new Error('PLY 点云空间范围计算失败')
 
-    return {
+    return pointCloudDataFromBuffers(
       cacheKey,
       position,
       color,
-      boundingBox: {
+      {
         min: [box.min.x, box.min.y, box.min.z],
         max: [box.max.x, box.max.y, box.max.z],
       },
-      boundingSphere: {
+      {
         center: [sphere.center.x, sphere.center.y, sphere.center.z],
         radius: sphere.radius,
       },
-      pointCount: positionAttribute.count,
-      sourceBytes: blob.size,
-      memoryBytes: position.byteLength + (color?.byteLength ?? 0),
-    }
+      buffer.byteLength,
+    )
   } finally {
     geometry.dispose()
   }
+}
+
+async function parsePointCloud(cacheKey: string, blob: Blob): Promise<PointCloudData> {
+  const buffer = await blob.arrayBuffer()
+  if (typeof Worker === 'undefined') return parsePointCloudOnMainThread(cacheKey, buffer)
+  return parsePointCloudInWorker(cacheKey, buffer)
 }
 
 export function scenePointCloudCacheKey(asset: SceneAsset): string {

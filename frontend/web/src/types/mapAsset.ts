@@ -59,6 +59,7 @@ export interface MapAssetFiles {
   pgmBuffer: ArrayBuffer
   yamlName: string
   pgmName: string
+  pgmSha256: string
 }
 
 /** 路线编辑器上传地图时选择的一对源文件。 */

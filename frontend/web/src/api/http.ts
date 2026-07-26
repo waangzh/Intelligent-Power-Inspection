@@ -126,6 +126,10 @@ async function request<T>(path: string, init: RequestInit = {}, retried = false)
   }
 
   const contentType = response.headers.get('content-type') || ''
+  if (contentType.includes('multipart/form-data')) {
+    if (!response.ok) throw new ApiError(`请求失败 (${response.status})`, response.status)
+    return (await response.formData()) as T
+  }
   if (!contentType.includes('application/json')) {
     if (!response.ok) throw new ApiError(`请求失败 (${response.status})`, response.status)
     return (await response.blob()) as T

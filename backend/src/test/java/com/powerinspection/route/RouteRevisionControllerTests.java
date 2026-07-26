@@ -85,6 +85,36 @@ class RouteRevisionControllerTests {
   }
 
   @Test
+  void routeSummaryReturnsDatabaseProjectionWithoutRoutePayload() throws Exception {
+    String token = login("dispatcher", "Disp@123");
+    String siteId = "site_route_summary";
+    String routeId = "route_summary";
+    dataStore.upsert(DataCategory.SITE, map("id", siteId, "name", "路线摘要测试站点"));
+    dataStore.upsert(DataCategory.ROUTE, map(
+      "id", routeId, "siteId", siteId, "name", "路线摘要测试", "mapId", "map_summary",
+      "executorJson", map("version", "3.0", "targets", List.of(map("id", "target_1"))),
+      "checkpoints", List.of(map("id", "cp_1"), map("id", "cp_2"))
+    ));
+
+    mockMvc.perform(get("/api/v1/routes/summary").param("siteId", siteId).header("Authorization", bearer(token)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.data.items[0].id").value(routeId))
+      .andExpect(jsonPath("$.data.items[0].targetCount").value(2))
+      .andExpect(jsonPath("$.data.items[0].configured").value(true))
+      .andExpect(jsonPath("$.data.items[0].mapId").value("map_summary"))
+      .andExpect(jsonPath("$.data.items[0].executor").doesNotExist())
+      .andExpect(jsonPath("$.data.items[0].checkpoints").doesNotExist());
+
+    mockMvc.perform(get("/api/v1/routes/{id}", routeId).header("Authorization", bearer(token)))
+      .andExpect(status().isOk())
+      .andExpect(jsonPath("$.data.checkpoints.length()").value(2))
+      .andExpect(jsonPath("$.data.executor.version").value("3.0"));
+
+    dataStore.delete(DataCategory.ROUTE, routeId);
+    dataStore.delete(DataCategory.SITE, siteId);
+  }
+
+  @Test
   void draftValidationOverwritesMapIdentityReportsAllIssuesAndDoesNotPersist() throws Exception {
     String token = login("dispatcher", "Disp@123");
     String siteId = "site_draft_validate";

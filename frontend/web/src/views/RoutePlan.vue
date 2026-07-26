@@ -213,7 +213,7 @@
                 <div class="deployment-diagnosis-actions">
                   <el-button link type="primary" @click="router.push('/robots/status')">查看在线状态</el-button>
                   <el-button v-if="can('robot:manage')" link type="primary" @click="router.push('/robots')">前往机器人管理</el-button>
-                  <el-button link type="primary" :loading="deploymentLoading" @click="loadDeploymentData(selectedRouteId)">刷新状态</el-button>
+                  <el-button link type="primary" :loading="deploymentLoading" @click="loadDeploymentData(selectedRouteId, true)">刷新状态</el-button>
                 </div>
                 <template v-if="can('task:dispatch')">
                   <el-divider content-position="left">部署路线</el-divider>
@@ -347,6 +347,8 @@ const deploymentLoading = ref(false)
 const creatingDeployment = ref(false)
 const deploymentError = ref('')
 const reconcilingDeploymentId = ref('')
+let deploymentLoadedRouteId = ''
+let deploymentLoadingRouteId = ''
 const mapAssets = ref<MapAsset[]>([])
 const mapAssetsLoading = ref(false)
 const mapSwitching = ref(false)
@@ -452,14 +454,22 @@ watch(selectedSiteId, (siteId) => {
   void loadAvailableMapAssets(siteId)
 }, { immediate: true })
 
+watch(
+  [selectedRouteId, () => bottomPanels.value.includes('deployment')],
+  ([routeId, deploymentOpen]) => {
+    if (routeId && deploymentOpen) void loadDeploymentData(routeId)
+  },
+)
+
 function targetCount(route: Route) {
+  if (typeof route.targetCount === 'number') return route.targetCount
   if (Array.isArray(route.executorJson?.targets)) return route.executorJson.targets.length
   return Array.isArray(route.checkpoints) ? route.checkpoints.length : 0
 }
 
 function routeLifecycleLabel(route: Route) {
-  if (route.id === selectedRouteId.value && revisions.value.length) return '已发布'
-  return route.executorJson ? '草稿' : '未配置'
+  if (route.published || (route.id === selectedRouteId.value && revisions.value.length)) return '已发布'
+  return route.configured || route.executorJson ? '草稿' : '未配置'
 }
 
 function formatRouteTime(value: string) {
@@ -493,6 +503,7 @@ async function initializeRoutePlan() {
 
     const firstRouteId = siteRoutes.value[0]?.id ?? ''
     selectedRouteId.value = firstRouteId
+    initialLoading.value = false
     await loadDraft(firstRouteId)
     if (handoffMapAssetId) await preparePlanningHandoff(handoffSiteId, handoffMapAssetId)
   } catch (error) {
@@ -556,11 +567,15 @@ async function loadDraft(routeId: string) {
   selectedRevisionId.value = ''
   selectedDeploymentRobotId.value = ''
   deploymentError.value = ''
+  deploymentLoadedRouteId = ''
   if (!routeId) {
     return
   }
   try {
-    const state = await resourcesApi.getRouteDraft(routeId)
+    const [state] = await Promise.all([
+      resourcesApi.getRouteDraft(routeId),
+      routeStore.loadOne(routeId),
+    ])
     if (routeId !== selectedRouteId.value) return
     draftState.value = state
     selectedMapAssetId.value = state.mapAssetId || routeStore.getRouteById(routeId)?.mapId || ''
@@ -571,7 +586,6 @@ async function loadDraft(routeId: string) {
     persistedDocument.value = restored.persistedDocument
     draftSaveState.value = restored.state
     hasUnsavedChanges.value = false
-    void loadDeploymentData(routeId)
   } catch (error) {
     if (routeId !== selectedRouteId.value) return
     pendingDoc.value = routeStore.getRouteById(routeId)?.executorJson ?? null
@@ -579,7 +593,6 @@ async function loadDraft(routeId: string) {
     editorInitialJson.value = pendingDoc.value
     draftSaveState.value = 'failed'
     ElMessage.error(errorMessage(error, '草稿加载失败'))
-    void loadDeploymentData(routeId)
   }
 }
 
@@ -942,7 +955,7 @@ async function createRevision() {
       return
     }
     const revision = await resourcesApi.createRouteRevision(currentRoute.value.id)
-    await loadDeploymentData(currentRoute.value.id)
+    await loadDeploymentData(currentRoute.value.id, true)
     selectedRevisionId.value = revision.id
     ElMessage.success(`已创建路线修订 r${revision.revisionNo}`)
   } catch (error) {
@@ -952,7 +965,9 @@ async function createRevision() {
   }
 }
 
-async function loadDeploymentData(routeId: string) {
+async function loadDeploymentData(routeId: string, force = false) {
+  if (!routeId || (deploymentLoadedRouteId === routeId && !force) || deploymentLoadingRouteId === routeId) return
+  deploymentLoadingRouteId = routeId
   deploymentLoading.value = true
   deploymentError.value = ''
   try {
@@ -970,9 +985,11 @@ async function loadDeploymentData(routeId: string) {
     const groups = await Promise.all(loadedRevisions.map((revision) => resourcesApi.listRouteDeployments(revision.id)))
     if (routeId !== selectedRouteId.value) return
     deployments.value = groups.flat().sort((left, right) => right.createdAt.localeCompare(left.createdAt))
+    deploymentLoadedRouteId = routeId
   } catch (error) {
     if (routeId === selectedRouteId.value) deploymentError.value = errorMessage(error, '无法加载路线部署信息')
   } finally {
+    if (deploymentLoadingRouteId === routeId) deploymentLoadingRouteId = ''
     if (routeId === selectedRouteId.value) deploymentLoading.value = false
   }
 }

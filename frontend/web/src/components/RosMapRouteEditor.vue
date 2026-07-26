@@ -243,10 +243,10 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { resourcesApi } from '@/api/resources'
 import { useRosMapRouteEditor } from '@/composables/useRosMapRouteEditor'
 import type { MapAssetUploadFiles } from '@/types'
 import type { RouteExecutorDocument } from '@/types/routeExecutor'
+import { fetchMapAssetFiles } from '@/utils/mapAsset'
 import { downloadRouteJson } from '@/utils/routeExecutorJson'
 import { rosMapImageFileName } from '@/utils/rosMap'
 
@@ -458,17 +458,13 @@ async function loadPersistedMap(mapId?: string | null) {
   if (!mapId) return
   mapInfo.value = '正在从平台加载地图...'
   try {
-    const [asset, yamlBlob, pgmBlob] = await Promise.all([
-      resourcesApi.getMapAsset(mapId),
-      resourcesApi.getMapAssetYaml(mapId),
-      resourcesApi.getMapAssetPgm(mapId),
-    ])
+    const files = await fetchMapAssetFiles(mapId)
     if (version !== mapLoadVersion) return
-    const yamlFile = new File([yamlBlob], asset.yamlName, { type: 'application/yaml' })
-    const pgmFile = new File([pgmBlob], asset.pgmName, { type: 'image/x-portable-graymap' })
-    applyYamlText(await yamlFile.text(), yamlFile.name)
-    applyPgmBuffer(await pgmFile.arrayBuffer(), pgmFile.name)
-    await syncMapIdentity(asset.pgmSha256)
+    const yamlFile = new File([files.yamlText], files.yamlName, { type: 'application/yaml' })
+    const pgmFile = new File([files.pgmBuffer], files.pgmName, { type: 'image/x-portable-graymap' })
+    applyYamlText(files.yamlText, files.yamlName)
+    applyPgmBuffer(files.pgmBuffer, files.pgmName)
+    await syncMapIdentity(files.pgmSha256)
     yamlSourceFile.value = yamlFile
     pgmSourceFile.value = pgmFile
   } catch (error) {

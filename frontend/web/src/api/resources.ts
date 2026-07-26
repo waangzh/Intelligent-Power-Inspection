@@ -72,6 +72,7 @@ export const resourcesApi = {
   removeArea: (id: string) => http.delete<void>(`/sites/areas/${id}`),
 
   listRoutes: (query: ListQuery = {}) => http.get<PageResult<Route>>(`/routes${listQueryString(query)}`),
+  listRouteSummaries: (query: ListQuery = {}) => http.get<PageResult<Route>>(`/routes/summary${listQueryString(query)}`),
   getRoute: (id: string) => http.get<Route>(`/routes/${encodeURIComponent(id)}`),
   createRoute: (route: Route) => http.post<Route>('/routes', route),
   updateRoute: (id: string, patch: Partial<Route>) => http.patch<Route>(`/routes/${id}`, patch),
@@ -100,6 +101,7 @@ export const resourcesApi = {
   uploadMapAsset: (form: FormData) => http.postForm<MapAsset>('/map-assets', form),
   listMapAssets: (query: MapAssetQuery = {}) => http.get<MapAsset[]>(`/map-assets${buildMapAssetQuery(query)}`),
   getMapAsset: (id: string) => http.get<MapAsset>(`/map-assets/${id}`),
+  getMapAssetFiles: (id: string) => http.get<FormData>(`/map-assets/${encodeURIComponent(id)}/files`),
   getMapAssetYaml: (id: string) => http.get<Blob>(`/map-assets/${id}/yaml`),
   getMapAssetPgm: (id: string) => http.get<Blob>(`/map-assets/${id}/pgm`),
   removeMapAsset: (id: string) => http.delete<void>(`/map-assets/${id}`),

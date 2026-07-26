@@ -42,6 +42,16 @@ public class DataStoreService {
       .toList();
   }
 
+  public List<Map<String, Object>> list(String category, Map<String, String> filters) {
+    if (DomainStoreService.supports(category)) {
+      return domainStore.page(category, 0, Integer.MAX_VALUE, "createdAt", "desc", null, null, filters).items();
+    }
+    return repository.findAll(
+      specification(category, null, null, null, filters),
+      Sort.by(Sort.Direction.DESC, "createdAt")
+    ).stream().map(record -> jsonStore.parseObject(record.getPayload())).toList();
+  }
+
   public List<String> ids(String category) {
     if (DomainStoreService.supports(category)) {
       return domainStore.ids(category);

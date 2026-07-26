@@ -74,6 +74,8 @@ const pointerState = reactive({ active: false, x: 0, y: 0 })
 const mapBitmapCanvas = document.createElement('canvas')
 let mapBitmapCtx = mapBitmapCanvas.getContext('2d')
 let resizeObserver: ResizeObserver | null = null
+let drawFrameId: number | null = null
+let mapLoadVersion = 0
 
 const mapReady = computed(() => Boolean(map.width && map.height && map.pixels))
 const mapLoading = ref(false)
@@ -126,7 +128,9 @@ function loadMapFromDoc(doc: RouteExecutorDocument | null | undefined) {
 }
 
 async function loadMapFromRoute(route: Route | null | undefined) {
+  const version = ++mapLoadVersion
   if (!route) {
+    mapLoading.value = false
     Object.assign(map, createDefaultMapState())
     draw()
     return
@@ -135,6 +139,7 @@ async function loadMapFromRoute(route: Route | null | undefined) {
     mapLoading.value = true
     try {
       const files = await fetchMapAssetFiles(route.mapId)
+      if (version !== mapLoadVersion) return
       const parsed = parsePgm(files.pgmBuffer)
       applyMapState({
         ...parseYaml(files.yamlText),
@@ -146,11 +151,14 @@ async function loadMapFromRoute(route: Route | null | undefined) {
       })
       return
     } catch {
+      if (version !== mapLoadVersion) return
       // 旧路线可能只保存了嵌入式地图快照，继续尝试回退加载。
     } finally {
-      mapLoading.value = false
+      if (version === mapLoadVersion) mapLoading.value = false
     }
   }
+  if (version !== mapLoadVersion) return
+  mapLoading.value = false
   loadMapFromDoc(route.executorJson)
 }
 
@@ -352,7 +360,7 @@ function drawRobot(ctx: CanvasRenderingContext2D) {
   ctx.restore()
 }
 
-function draw() {
+function render() {
   const canvas = canvasRef.value
   const ctx = canvas?.getContext('2d')
   const wrap = wrapRef.value
@@ -360,10 +368,14 @@ function draw() {
 
   const rect = wrap.getBoundingClientRect()
   const dpr = window.devicePixelRatio || 1
-  canvas.width = Math.max(1, Math.floor(rect.width * dpr))
-  canvas.height = Math.max(1, Math.floor(rect.height * dpr))
-  canvas.style.width = `${rect.width}px`
-  canvas.style.height = `${rect.height}px`
+  const width = Math.max(1, Math.floor(rect.width * dpr))
+  const height = Math.max(1, Math.floor(rect.height * dpr))
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width
+    canvas.height = height
+    canvas.style.width = `${rect.width}px`
+    canvas.style.height = `${rect.height}px`
+  }
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
   ctx.clearRect(0, 0, rect.width, rect.height)
   ctx.fillStyle = '#f5f8fb'
@@ -387,6 +399,14 @@ function draw() {
   }
   drawRobot(ctx)
   ctx.restore()
+}
+
+function draw() {
+  if (drawFrameId !== null) return
+  drawFrameId = requestAnimationFrame(() => {
+    drawFrameId = null
+    render()
+  })
 }
 
 function onWheel(event: WheelEvent) {
@@ -430,7 +450,17 @@ function resizeCanvas() {
   recenter()
 }
 
-watch(() => props.route, route => void loadMapFromRoute(route), { immediate: true, deep: true })
+const mapSourceKey = computed(() => {
+  const route = props.route
+  if (!route) return ''
+  if (route.mapId) return `asset:${route.mapId}`
+  const snapshot = route.executorJson?.map_snapshot
+  if (!isRouteMapSnapshot(snapshot)) return ''
+  return `snapshot:${snapshot.width}:${snapshot.height}:${snapshot.resolution}:${snapshot.negate}:${snapshot.origin.join(',')}:${snapshot.pgm_base64}`
+})
+
+watch(mapSourceKey, () => void loadMapFromRoute(props.route), { immediate: true })
+watch(() => props.route?.executorJson, draw, { deep: true })
 watch(
   () => [props.robotPosition, props.taskProgress, props.activeTargetId, props.alarmCheckpointIds, props.routeAbnormal, props.compact],
   draw,
@@ -445,6 +475,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   resizeObserver?.disconnect()
+  if (drawFrameId !== null) cancelAnimationFrame(drawFrameId)
 })
 
 defineExpose({ recenter })
