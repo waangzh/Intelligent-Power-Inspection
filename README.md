@@ -1,6 +1,6 @@
 # Intelligent-Power-Inspection
 
-电力智能巡检平台——软件端仓库。面向变电站巡检场景，提供 Web 管理端、微信小程序端、Java 后端和 AI 模型服务的一体化演示系统。
+电力智能巡检平台——软件端仓库。面向变电站巡检场景，提供运行态势总览、二维/三维建图、路线规划、任务调度、实时监控、AI 检测、Agent 研判与工单闭环，并包含 Web 管理端、微信小程序端、Java 后端和 Python AI 服务。
 
 > 硬件端（机器人控制、传感器采集、边缘推理）位于 [electric-power-inspection-robot](https://github.com/liaojingwu20041031/electric-power-inspection-robot)，本仓库聚焦软件层：业务系统 + AI 检测 + 路线规划 + 巡检处置 Agent。
 
@@ -15,6 +15,7 @@
 - [项目定位](#项目定位)
 - [仓库关系](#仓库关系)
 - [功能概览](#功能概览)
+- [界面预览](#界面预览)
 - [技术栈](#技术栈)
 - [目录结构](#目录结构)
 - [环境要求](#环境要求)
@@ -56,16 +57,80 @@
 | 模块 | 能力 |
 | --- | --- |
 | 站点管理 | 站点创建、GIS 区域划分、地图资产管理 |
-| 机器人管理 | 机器人注册、状态监控、遥测数据、模拟网关 |
+| 运行总览 | 站点、机器人、任务、告警和工单态势汇总，支持实时刷新与风险队列处置 |
+| 机器人管理 | 机器人注册、状态监控、二维栅格地图与三维点云双视图、遥测数据、模拟网关 |
+| 建图审核 | 二维地图与三维场景统一审核，执行完整性、坐标系、单位和数量等自动校验 |
 | 巡检路线 | ROS map 坐标系标注、起点/巡检点/方向、executorJson v2 持久化 |
 | 任务调度 | 巡检任务创建、下发、暂停/恢复、接管/取消、执行事件流 |
 | 告警处置 | 多级告警生成、确认、转工单，支持自动/人工转换 |
 | 巡检处置 Agent | Plan-Act-Observe 编排、只读工具调用、人工提问闭环、Policy 引擎、受控 Action 执行 |
 | 工单流转 | 从告警创建、调度员抢单接单、现场处置与管理员复核 |
-| AI 检测 | LocateAnything 视觉检测服务、手动上传异步检测 |
+| AI 检测 | LocateAnything 视觉检测服务、检测项与告警规则配置、机器人图片导入、手动上传异步检测 |
 | 通知中心 | 实时推送、已读管理、Agent 处置通知 |
 | 记录导出 | 巡检记录查询与 Excel 导出 |
 | 权限控制 | 管理员 / 调度员 / 查看者三级角色 + 细粒度权限点 |
+
+## 界面预览
+
+### 运行态势总览
+
+运行总览聚合站点地图、机器人在线状态、进行中任务、严重告警、待处理工单与风险队列，形成统一的巡检调度入口。
+
+<p align="center">
+  <a href="docs/imgs/2.png"><img src="docs/imgs/2.png" alt="运行态势总览" width="100%"></a>
+</p>
+
+### 建图、规划与任务执行
+
+二维栅格地图和三维点云资产先进入审核中心，通过自动校验和人工审核后用于路线规划；路线发布后可下发至机器人，并在任务详情中查看启动条件、执行状态、巡检点和关联告警。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/imgs/7.png"><img src="docs/imgs/7.png" alt="二维地图与三维点云建图审核" width="100%"></a><br>
+      <sub>二维地图与三维点云建图审核</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/imgs/5.png"><img src="docs/imgs/5.png" alt="ROS 地图巡检路线规划" width="100%"></a><br>
+      <sub>ROS 地图巡检路线规划与发布校验</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/imgs/8.png"><img src="docs/imgs/8.png" alt="巡检任务下发与启动控制" width="100%"></a><br>
+      <sub>任务下发、启动条件与本地确认</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/imgs/4.png"><img src="docs/imgs/4.png" alt="巡检任务完成详情" width="100%"></a><br>
+      <sub>任务执行结果、路线与巡检照片</sub>
+    </td>
+  </tr>
+</table>
+
+### 实时监控
+
+实时监控将 ROS 二维栅格地图与三维点云场景并列呈现，同时展示机器人连接、定位、速度、网络延迟和心跳等运行状态。
+
+<p align="center">
+  <a href="docs/imgs/1.png"><img src="docs/imgs/1.png" alt="机器人二维与三维实时监控" width="100%"></a>
+</p>
+
+### AI 检测与 Agent 处置
+
+检测策略支持从本地或机器人巡检照片发起 LocateAnything 模型检测，并按检测项配置告警规则；告警进入 Agent 工作台后，通过证据采集、视觉复核、策略判断和受控动作形成可审计的处置链路。
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/imgs/6.png"><img src="docs/imgs/6.png" alt="LocateAnything 检测策略配置" width="100%"></a><br>
+      <sub>检测项、告警规则与模型调用</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/imgs/3.png"><img src="docs/imgs/3.png" alt="巡检处置 Agent 工作台" width="100%"></a><br>
+      <sub>Agent 执行流、AI 分析、系统策略与证据详情</sub>
+    </td>
+  </tr>
+</table>
 
 ## 技术栈
 
