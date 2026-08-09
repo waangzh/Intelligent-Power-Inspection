@@ -476,11 +476,5 @@ mvn spring-boot:test-run
 
 ## 当前限制
 
-- 课程/演示级系统，非生产部署方案
-- 真实机器人控制未接入；`RobotGateway` 默认模拟执行
-- YAML/PGM 需每次本地上传，未实现服务端地图存储
-- 巡检规划 Leaflet 地图与 ROS PGM 标注页未统一
-- LocateAnything 已接入真实模型，但未做生产级性能优化
 - 生产级日志、审计、监控、CI/CD 需进一步完善
-- MySQL 兼容性仅通过 H2 测试验证
 - 硬件端协作参见 [electric-power-inspection-robot](https://github.com/liaojingwu20041031/electric-power-inspection-robot)
